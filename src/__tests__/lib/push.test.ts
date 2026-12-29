@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const mockFindMany = vi.fn();
 const mockDelete = vi.fn();
 const mockSendNotification = vi.fn();
+const mockSetVapidDetails = vi.fn();
 
 vi.mock('@/lib/db', () => ({
   db: {
@@ -14,10 +15,8 @@ vi.mock('@/lib/db', () => ({
 }));
 
 vi.mock('web-push', () => ({
-  default: {
-    setVapidDetails: vi.fn(),
-    sendNotification: (...args: unknown[]) => mockSendNotification(...args),
-  },
+  setVapidDetails: (...args: unknown[]) => mockSetVapidDetails(...args),
+  sendNotification: (...args: unknown[]) => mockSendNotification(...args),
 }));
 
 import { sendPushToUser } from '@/lib/notifications/push';
@@ -25,6 +24,18 @@ import { sendPushToUser } from '@/lib/notifications/push';
 describe('sendPushToUser', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('configures VAPID details on module load when VAPID keys are present', async () => {
+    vi.stubEnv('VAPID_SUBJECT', 'mailto:test@example.com');
+    vi.stubEnv('VAPID_PUBLIC_KEY', 'pub-key');
+    vi.stubEnv('VAPID_PRIVATE_KEY', 'priv-key');
+    vi.resetModules();
+
+    await import('@/lib/notifications/push');
+
+    expect(mockSetVapidDetails).toHaveBeenCalledWith('mailto:test@example.com', 'pub-key', 'priv-key');
+    vi.unstubAllEnvs();
   });
 
   it('envoie une notification push pour chaque abonnement trouvé', async () => {
