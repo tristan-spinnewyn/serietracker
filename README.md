@@ -42,7 +42,7 @@ Application web privée de suivi de séries TV et d'animes, hébergée en self-h
 npm install
 
 # 2. Copier et remplir les variables d'environnement
-cp .env.production .env.local
+cp .env.example .env.local
 # → renseigner DATABASE_URL, AUTH_SECRET, TMDB_READ_ACCESS_TOKEN, etc.
 
 # 3. Créer la base et appliquer les migrations
@@ -86,7 +86,7 @@ Ouvrir [http://localhost:3000](http://localhost:3000).
 ## Déploiement (Coolify)
 
 1. Connecter le repo GitHub dans Coolify
-2. Renseigner les variables d'environnement (voir `.env.production` pour la liste complète)
+2. Renseigner les variables d'environnement (voir `.env.example` pour la liste complète)
 3. Ajouter les deux tâches planifiées :
 
 ```bash
@@ -103,7 +103,7 @@ Ouvrir [http://localhost:3000](http://localhost:3000).
 
 ## Variables d'environnement
 
-Voir `.env.production` pour la liste complète. Les secrets à ne jamais commiter :
+Voir `.env.example` pour la liste complète. Les secrets à ne jamais commiter :
 
 - `AUTH_SECRET` — générer avec `openssl rand -base64 32`
 - `DATABASE_URL` — fourni par Coolify

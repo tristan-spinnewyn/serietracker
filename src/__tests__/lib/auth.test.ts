@@ -48,36 +48,15 @@ import { authConfig } from '@/lib/auth.config';
 import '@/lib/auth';
 import { resetRateLimits } from '@/lib/rate-limit';
 
-describe('authConfig callbacks', () => {
-  const { authorized, jwt, session } = authConfig.callbacks!;
+describe('authConfig', () => {
+  const { jwt, session } = authConfig.callbacks!;
 
-  describe('authorized', () => {
-    it('autorise les routes publiques sans session', () => {
-      const publicPaths = ['/login', '/register', '/api/auth/session', '/api/health'];
-      for (const p of publicPaths) {
-        const allowed = asCallback<boolean>(authorized)({
-          auth: null,
-          request: { nextUrl: { pathname: p } },
-        });
-        expect(allowed).toBe(true);
-      }
+  it('configures JWT sessions with a 7-day maxAge and no dead authorized callback', () => {
+    expect(authConfig.session).toEqual({
+      strategy: 'jwt',
+      maxAge: 7 * 24 * 60 * 60,
     });
-
-    it('autorise les routes privées avec une session utilisateur', () => {
-      const allowed = asCallback<boolean>(authorized)({
-        auth: { user: { id: 'u1' } },
-        request: { nextUrl: { pathname: '/dashboard' } },
-      });
-      expect(allowed).toBe(true);
-    });
-
-    it('refuse les routes privées sans session', () => {
-      const allowed = asCallback<boolean>(authorized)({
-        auth: null,
-        request: { nextUrl: { pathname: '/dashboard' } },
-      });
-      expect(allowed).toBe(false);
-    });
+    expect(authConfig.callbacks?.authorized).toBeUndefined();
   });
 
   describe('jwt callback', () => {

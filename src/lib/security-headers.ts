@@ -6,10 +6,10 @@ function buildCsp(isDev: boolean): string {
     "default-src 'self'",
     // No nonces: Next.js inline bootstrap scripts need 'unsafe-inline'; React refresh needs eval in dev
     `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
-    // globals.css imports Inter and JetBrains Mono from Google Fonts
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    // Fonts are self-hosted via next/font/google; inline styles are used by components
+    "style-src 'self' 'unsafe-inline'",
     `img-src 'self' blob: data: ${IMAGE_HOSTS.join(' ')}`,
-    "font-src 'self' https://fonts.gstatic.com",
+    "font-src 'self'",
     "connect-src 'self'",
     "worker-src 'self'",
     "object-src 'none'",
