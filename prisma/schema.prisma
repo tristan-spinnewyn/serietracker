@@ -57,29 +57,14 @@ model User {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  sessions         Session[]
   userShows        UserShow[]
   userEpisodes     UserEpisode[]
+  sharedLists      SharedList[]
   listMemberships  ListMember[]
   listItems        ListItem[]
   notifications    Notification[]
   pushSubscriptions PushSubscription[]
   syncLogs         SyncLog[]
-
-  @@index([email])
-}
-
-model Session {
-  id        String   @id @default(cuid())
-  userId    String
-  token     String   @unique
-  expiresAt DateTime
-  createdAt DateTime @default(now())
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([token])
-  @@index([userId])
 }
 
 model Show {
@@ -112,8 +97,6 @@ model Show {
   relationsFrom ShowRelation[] @relation("FromRelations")
   relationsTo   ShowRelation[] @relation("ToRelations")
 
-  @@index([tmdbId])
-  @@index([anilistId])
   @@index([type])
   @@index([status])
   @@index([nextSyncAt])
@@ -135,7 +118,6 @@ model Season {
   episodes Episode[]
 
   @@unique([showId, number])
-  @@index([showId])
 }
 
 model Episode {
@@ -154,7 +136,6 @@ model Episode {
   userEpisodes UserEpisode[]
 
   @@unique([seasonId, number])
-  @@index([seasonId])
   @@index([airDate])
 }
 
@@ -172,7 +153,6 @@ model UserShow {
   show Show @relation(fields: [showId], references: [id], onDelete: Cascade)
 
   @@unique([userId, showId])
-  @@index([userId])
   @@index([showId])
   @@index([status])
 }
@@ -188,7 +168,6 @@ model UserEpisode {
   episode Episode @relation(fields: [episodeId], references: [id], onDelete: Cascade)
 
   @@unique([userId, episodeId])
-  @@index([userId])
   @@index([episodeId])
   @@index([watchedAt])
 }
@@ -202,8 +181,9 @@ model SharedList {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  members ListMember[]
-  items   ListItem[]
+  createdBy User         @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  members   ListMember[]
+  items     ListItem[]
 }
 
 model ListMember {
@@ -216,7 +196,6 @@ model ListMember {
   user User       @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([listId, userId])
-  @@index([listId])
   @@index([userId])
 }
 
@@ -231,10 +210,9 @@ model ListItem {
 
   list    SharedList @relation(fields: [listId], references: [id], onDelete: Cascade)
   show    Show       @relation(fields: [showId],    references: [id], onDelete: Cascade)
-  addedBy User       @relation(fields: [addedById], references: [id])
+  addedBy User       @relation(fields: [addedById], references: [id], onDelete: Cascade)
 
   @@unique([listId, showId])
-  @@index([listId])
 }
 
 model Notification {
@@ -249,7 +227,6 @@ model Notification {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([userId])
   @@index([userId, read])
   @@index([createdAt])
 }
@@ -276,7 +253,7 @@ model SyncLog {
   errors     Int      @default(0)
   createdAt  DateTime @default(now())
 
-  user User? @relation(fields: [userId], references: [id])
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([createdAt])
 }
@@ -292,6 +269,5 @@ model ShowRelation {
   toShow   Show @relation("ToRelations",   fields: [toShowId],   references: [id], onDelete: Cascade)
 
   @@unique([fromShowId, toShowId])
-  @@index([fromShowId])
   @@index([toShowId])
 }

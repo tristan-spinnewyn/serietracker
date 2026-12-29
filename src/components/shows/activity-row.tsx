@@ -1,18 +1,7 @@
 import { MiniPoster } from '@/components/ui/poster';
+import type { ActivityEntry } from '@/lib/services/dashboard';
 
-export interface ActivityEntry {
-  id: string;
-  userName: string;
-  userColor: string;
-  userInitials: string;
-  verb: string;
-  showTitle: string;
-  showType: 'SERIES' | 'ANIME';
-  showPosterUrl: string | null;
-  detail: string;
-  when: string;
-  system?: boolean;
-}
+export type { ActivityEntry };
 
 export function ActivityRow({ entry }: { entry: ActivityEntry }) {
   if (entry.system) {

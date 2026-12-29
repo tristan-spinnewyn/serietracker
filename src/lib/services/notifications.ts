@@ -10,3 +10,11 @@ export function getRecentNotifications(userId: string) {
     take: RECENT_LIMIT,
   });
 }
+
+/** Marks every unread notification for the given user as read. */
+export async function markAllNotificationsReadForUser(userId: string): Promise<void> {
+  await db.notification.updateMany({
+    where: { userId, read: false },
+    data: { read: true },
+  });
+}

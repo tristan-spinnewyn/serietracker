@@ -2,14 +2,11 @@
 
 import { revalidatePath } from 'next/cache';
 import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { markAllNotificationsReadForUser } from '@/lib/services/notifications';
 
 export async function markAllNotificationsRead() {
   const session = await auth();
   if (!session?.user?.id) return;
-  await db.notification.updateMany({
-    where: { userId: session.user.id, read: false },
-    data: { read: true },
-  });
+  await markAllNotificationsReadForUser(session.user.id);
   revalidatePath('/notifications');
 }

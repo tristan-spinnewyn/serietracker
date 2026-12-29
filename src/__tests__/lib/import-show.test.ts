@@ -1,28 +1,46 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const mockFindUnique = vi.fn();
-const mockCreate = vi.fn();
-const mockSeasonCreate = vi.fn();
-const mockSeasonUpsert = vi.fn();
-const mockEpisodeUpsert = vi.fn();
-const mockRelationUpsert = vi.fn();
+const {
+  mockFindUnique,
+  mockFindMany,
+  mockCreate,
+  mockSeasonCreate,
+  mockSeasonUpsert,
+  mockEpisodeUpsert,
+  mockEpisodeCreateMany,
+  mockRelationUpsert,
+  mockTransaction,
+} = vi.hoisted(() => ({
+  mockFindUnique: vi.fn(),
+  mockFindMany: vi.fn(),
+  mockCreate: vi.fn(),
+  mockSeasonCreate: vi.fn(),
+  mockSeasonUpsert: vi.fn(),
+  mockEpisodeUpsert: vi.fn(),
+  mockEpisodeCreateMany: vi.fn(),
+  mockRelationUpsert: vi.fn(),
+  mockTransaction: vi.fn(),
+}));
 
 vi.mock('@/lib/db', () => ({
   db: {
     show: {
-      findUnique: (...args: unknown[]) => mockFindUnique(...args),
-      create: (...args: unknown[]) => mockCreate(...args),
+      findUnique: mockFindUnique,
+      findMany: mockFindMany,
+      create: mockCreate,
     },
     season: {
-      create: (...args: unknown[]) => mockSeasonCreate(...args),
-      upsert: (...args: unknown[]) => mockSeasonUpsert(...args),
+      create: mockSeasonCreate,
+      upsert: mockSeasonUpsert,
     },
     episode: {
-      upsert: (...args: unknown[]) => mockEpisodeUpsert(...args),
+      upsert: mockEpisodeUpsert,
+      createMany: mockEpisodeCreateMany,
     },
     showRelation: {
-      upsert: (...args: unknown[]) => mockRelationUpsert(...args),
+      upsert: mockRelationUpsert,
     },
+    $transaction: mockTransaction,
   },
 }));
 
@@ -43,7 +61,7 @@ describe('importShowFromTmdb', () => {
     vi.clearAllMocks();
   });
 
-  it('renvoie le show existant sans appel TMDB si déjà en base', async () => {
+  it('returns the existing show without calling TMDB when already in DB', async () => {
     const existing = { id: 's1', tmdbId: 100, title: 'Existing' };
     mockFindUnique.mockResolvedValue(existing);
 
@@ -52,14 +70,14 @@ describe('importShowFromTmdb', () => {
     expect(mockFetchTmdbDetail).not.toHaveBeenCalled();
   });
 
-  it('lève une erreur si le show est introuvable sur TMDB', async () => {
+  it('throws if the show is not found on TMDB', async () => {
     mockFindUnique.mockResolvedValue(null);
     mockFetchTmdbDetail.mockResolvedValue(null);
 
     await expect(importShowFromTmdb(999)).rejects.toThrow('TMDB 999 introuvable');
   });
 
-  it('importe le show et ses saisons/épisodes avec succès', async () => {
+  it('imports the show and its seasons/episodes', async () => {
     mockFindUnique.mockResolvedValue(null);
     mockFetchTmdbDetail.mockResolvedValue({
       tmdbId: 100,
@@ -107,84 +125,137 @@ describe('importShowFromTmdb', () => {
     expect(mockSeasonUpsert).toHaveBeenCalled();
     expect(mockEpisodeUpsert).toHaveBeenCalled();
   });
+
+  it('returns the concurrently created show on Prisma P2002 race condition', async () => {
+    const concurrentShow = { id: 'show-race', tmdbId: 100, title: 'Breaking Bad' };
+    mockFindUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(concurrentShow);
+    mockFetchTmdbDetail.mockResolvedValue({
+      tmdbId: 100,
+      title: 'Breaking Bad',
+      originalTitle: 'Breaking Bad',
+      status: 'ENDED',
+      totalSeasons: 1,
+      providers: [],
+      providerLinks: {},
+      seasons: [],
+    });
+    mockCreate.mockRejectedValue(Object.assign(new Error('Unique constraint'), { code: 'P2002' }));
+
+    const result = await importShowFromTmdb(100);
+    expect(result).toEqual(concurrentShow);
+    expect(mockSeasonUpsert).not.toHaveBeenCalled();
+  });
 });
 
 describe('importShowFromAnilist', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockTransaction.mockResolvedValue([{}, {}]);
   });
 
-  it('renvoie le show existant s\'il est déjà présent en base', async () => {
+  it('returns the existing show immediately without calling AniList', async () => {
     const existing = { id: 'ani-1', anilistId: 50 };
     mockFindUnique.mockResolvedValue(existing);
 
     const result = await importShowFromAnilist(50);
     expect(result).toEqual(existing);
+    expect(mockFetchAnilistDetail).not.toHaveBeenCalled();
   });
 
-  it('lève une erreur si le show est introuvable sur AniList', async () => {
+  it('throws if the anime is not found on AniList', async () => {
     mockFindUnique.mockResolvedValue(null);
     mockFetchAnilistDetail.mockResolvedValue(null);
 
     await expect(importShowFromAnilist(9999)).rejects.toThrow('AniList 9999 introuvable');
   });
 
-  it('détecte un cycle si déjà en cours de visite', async () => {
+  it('batch-inserts episodes with createMany and links only already-imported relations without recursive crawling', async () => {
     mockFindUnique.mockResolvedValue(null);
-    const visited = new Set([42]);
-
-    await expect(importShowFromAnilist(42, visited)).rejects.toThrow('Cycle détecté');
-  });
-
-  it('importe le show, la saison 1, les épisodes et les relations', async () => {
-    mockFindUnique.mockImplementation(async ({ where }: { where: { anilistId?: number } }) => {
-      if (where.anilistId === 50) return null;
-      if (where.anilistId === 51) return { id: 'rel-show-id', anilistId: 51 };
-      return null;
-    });
-
-    mockFetchAnilistDetail.mockImplementation(async (id: number) => {
-      if (id === 50) {
-        return {
-          anilistId: 50,
-          title: 'Frieren',
-          originalTitle: 'Sousou no Frieren',
-          status: 'ENDED',
-          genre: 'Fantasy',
-          network: 'Madhouse',
-          overview: 'Elf story',
-          posterPath: '/frieren.jpg',
-          backdropPath: '/frieren_b.jpg',
-          year: 2023,
-          runtime: 24,
-          totalSeasons: 1,
-          providers: ['crunchyroll'],
-          providerLinks: { crunchyroll: 'https://cr' },
-          episodes: [
-            { number: 1, airDate: new Date('2023-10-01') },
-          ],
-          relations: [
-            { anilistId: 51, relationType: 'SEQUEL' },
-          ],
-        };
-      }
-      return null;
+    mockFetchAnilistDetail.mockResolvedValue({
+      anilistId: 50,
+      title: 'Frieren',
+      originalTitle: 'Sousou no Frieren',
+      status: 'ENDED',
+      genre: 'Fantasy',
+      network: 'Madhouse',
+      overview: 'Elf story',
+      posterPath: '/frieren.jpg',
+      backdropPath: '/frieren_b.jpg',
+      year: 2023,
+      runtime: 24,
+      totalSeasons: 1,
+      providers: ['crunchyroll'],
+      providerLinks: { crunchyroll: 'https://cr' },
+      episodes: [
+        { number: 1, airDate: new Date('2023-10-01') },
+        { number: 2, airDate: new Date('2023-10-08') },
+      ],
+      relations: [
+        { anilistId: 51, relationType: 'SEQUEL' },
+        { anilistId: 52, relationType: 'PREQUEL' },
+      ],
     });
 
     const created = { id: 'created-50', anilistId: 50 };
     mockCreate.mockResolvedValue(created);
     mockSeasonCreate.mockResolvedValue({ id: 'season-50' });
-    mockEpisodeUpsert.mockResolvedValue({});
+    mockEpisodeCreateMany.mockResolvedValue({ count: 2 });
+    // Only 51 is already in DB; 52 is NOT in DB and must NOT be recursively imported
+    mockFindMany.mockResolvedValue([{ id: 'rel-show-51', anilistId: 51 }]);
     mockRelationUpsert.mockResolvedValue({});
 
     const res = await importShowFromAnilist(50);
+
     expect(res).toEqual(created);
-    expect(mockSeasonCreate).toHaveBeenCalled();
-    expect(mockEpisodeUpsert).toHaveBeenCalled();
-    expect(mockRelationUpsert).toHaveBeenCalled();
+    expect(mockFetchAnilistDetail).toHaveBeenCalledTimes(1);
+    expect(mockEpisodeUpsert).not.toHaveBeenCalled();
+    expect(mockEpisodeCreateMany).toHaveBeenCalledWith({
+      data: [
+        { seasonId: 'season-50', number: 1, airDate: new Date('2023-10-01') },
+        { seasonId: 'season-50', number: 2, airDate: new Date('2023-10-08') },
+      ],
+      skipDuplicates: true,
+    });
+    expect(mockFindMany).toHaveBeenCalledWith({
+      where: { anilistId: { in: [51, 52] } },
+      select: { id: true, anilistId: true },
+    });
+    // Uses linkShowsBothWays ($transaction with forward + inverse upserts) only for 51
+    expect(mockTransaction).toHaveBeenCalledTimes(1);
+    expect(mockRelationUpsert).toHaveBeenCalledTimes(2);
+    expect(mockRelationUpsert).toHaveBeenCalledWith({
+      where: { fromShowId_toShowId: { fromShowId: 'created-50', toShowId: 'rel-show-51' } },
+      update: { type: 'SEQUEL' },
+      create: { fromShowId: 'created-50', toShowId: 'rel-show-51', type: 'SEQUEL' },
+    });
+    expect(mockRelationUpsert).toHaveBeenCalledWith({
+      where: { fromShowId_toShowId: { fromShowId: 'rel-show-51', toShowId: 'created-50' } },
+      update: { type: 'PREQUEL' },
+      create: { fromShowId: 'rel-show-51', toShowId: 'created-50', type: 'PREQUEL' },
+    });
   });
 
-  it('respecte le flag skipRelations=true sans importer de relations', async () => {
+  it('returns the concurrently created anime on Prisma P2002 race condition', async () => {
+    const concurrentShow = { id: 'ani-race', anilistId: 77, title: 'Frieren' };
+    mockFindUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(concurrentShow);
+    mockFetchAnilistDetail.mockResolvedValue({
+      anilistId: 77,
+      title: 'Frieren',
+      status: 'ENDED',
+      totalSeasons: 1,
+      providers: [],
+      providerLinks: {},
+      episodes: [{ number: 1, airDate: null }],
+      relations: [],
+    });
+    mockCreate.mockRejectedValue(Object.assign(new Error('Unique constraint'), { code: 'P2002' }));
+
+    const result = await importShowFromAnilist(77);
+    expect(result).toEqual(concurrentShow);
+    expect(mockSeasonCreate).not.toHaveBeenCalled();
+  });
+
+  it('respects skipRelations=true without querying or linking relations', async () => {
     mockFindUnique.mockResolvedValue(null);
     mockFetchAnilistDetail.mockResolvedValue({
       anilistId: 60,
@@ -200,6 +271,7 @@ describe('importShowFromAnilist', () => {
 
     const res = await importShowFromAnilist(60, new Set(), true);
     expect(res).toEqual({ id: 'solo-60' });
+    expect(mockFindMany).not.toHaveBeenCalled();
     expect(mockRelationUpsert).not.toHaveBeenCalled();
   });
 });

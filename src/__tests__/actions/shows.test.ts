@@ -112,6 +112,9 @@ describe('shows actions', () => {
         create: { userId: 'u1', showId: 'show-1', status: 'WATCHING' },
       });
       expect(mockRevalidatePath).toHaveBeenCalledWith('/dashboard');
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/library');
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/binge');
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/termine');
       expect(mockRevalidatePath).toHaveBeenCalledWith('/show/show-1');
     });
 
@@ -130,6 +133,10 @@ describe('shows actions', () => {
         where: { userId_showId: { userId: 'u1', showId: 'show-1' } },
       });
       expect(mockRevalidatePath).toHaveBeenCalledWith('/dashboard');
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/library');
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/binge');
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/termine');
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/show/show-1');
     });
   });
 
@@ -217,14 +224,39 @@ describe('shows actions', () => {
   describe('markEpisodesWatchedBatch', () => {
     it('ne fait rien si le tableau est vide', async () => {
       await markEpisodesWatchedBatch([]);
-      expect(mockTransaction).not.toHaveBeenCalled();
+      expect(mockUserEpisodeCreateMany).not.toHaveBeenCalled();
     });
 
-    it('marque plusieurs épisodes en batch via $transaction', async () => {
-      mockTransaction.mockResolvedValue([{}, {}]);
+    it('marque plusieurs épisodes en batch via createMany sans répéter revalidatePath(/dashboard) en boucle', async () => {
+      mockUserEpisodeCreateMany.mockResolvedValue({ count: 2 });
+      mockEpisodeFindMany
+        .mockResolvedValueOnce([]) // notifyCompletedSeasons
+        .mockResolvedValueOnce([
+          { season: { showId: 'show-1' } },
+          { season: { showId: 'show-2' } },
+        ]);
+      mockShowFindUnique.mockResolvedValue({ status: 'ENDED' });
+      mockUserShowFindUnique.mockResolvedValue({ status: 'WATCHING' });
+      mockEpisodeCount.mockResolvedValue(1);
+      mockUserEpisodeCount.mockResolvedValue(1);
+      mockUserShowUpdate.mockResolvedValue({});
 
-      await markEpisodesWatchedBatch(['ep-1', 'ep-2']);
-      expect(mockTransaction).toHaveBeenCalled();
+      await markEpisodesWatchedBatch(['ep-1', 'ep-2', 'ep-1']);
+      expect(mockTransaction).not.toHaveBeenCalled();
+      expect(mockUserEpisodeCreateMany).toHaveBeenCalledWith({
+        data: [
+          { userId: 'u1', episodeId: 'ep-1' },
+          { userId: 'u1', episodeId: 'ep-2' },
+        ],
+        skipDuplicates: true,
+      });
+      const dashboardRevalidations = mockRevalidatePath.mock.calls.filter(([p]) => p === '/dashboard');
+      expect(dashboardRevalidations).toHaveLength(1);
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/library');
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/binge');
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/termine');
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/show/show-1');
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/show/show-2');
       expect(mockRevalidatePath).toHaveBeenCalledWith('/show/[id]', 'page');
     });
 
@@ -235,7 +267,7 @@ describe('shows actions', () => {
     ])('rejects %s', async (_label, ids) => {
       // @ts-expect-error -- server actions receive untrusted input at runtime
       await expect(markEpisodesWatchedBatch(ids)).rejects.toThrow();
-      expect(mockTransaction).not.toHaveBeenCalled();
+      expect(mockUserEpisodeCreateMany).not.toHaveBeenCalled();
     });
   });
 
@@ -289,6 +321,9 @@ describe('shows actions', () => {
       });
       expect(mockRevalidatePath).toHaveBeenCalledWith('/show/s1');
       expect(mockRevalidatePath).toHaveBeenCalledWith('/dashboard');
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/library');
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/binge');
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/termine');
     });
 
     it('ne fait rien si aucun épisode n\'a été diffusé', async () => {

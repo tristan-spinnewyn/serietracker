@@ -37,13 +37,20 @@ function discoverFinished(userId: string, type: MediaType) {
  * their progress and remaining time, and others to discover.
  */
 export async function getFinishedShows(userId: string) {
-  const [followingRows, followingSeriesRows, watchedEps, discoverShows, discoverSeriesShows] = await Promise.all([
+  const [followingRows, followingSeriesRows, discoverShows, discoverSeriesShows] = await Promise.all([
     followedFinished(userId, 'ANIME'),
     followedFinished(userId, 'SERIES'),
-    db.userEpisode.findMany({ where: { userId }, select: { episodeId: true } }),
     discoverFinished(userId, 'ANIME'),
     discoverFinished(userId, 'SERIES'),
   ]);
+
+  const showIds = [...followingRows, ...followingSeriesRows].map(us => us.show.id);
+  const watchedEps = showIds.length
+    ? await db.userEpisode.findMany({
+        where: { userId, episode: { season: { showId: { in: showIds } } } },
+        select: { episodeId: true },
+      })
+    : [];
 
   const watchedIds = new Set(watchedEps.map(r => r.episodeId));
 

@@ -3,19 +3,32 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { requireSession } from '@/lib/session';
-import { db } from '@/lib/db';
 import { idSchema, idListSchema } from '@/lib/validation';
 import { consumeRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
+import {
+  upsertUserShow as saveUserShow,
+  removeUserShow as deleteUserShow,
+  toggleShowNotif as saveShowNotif,
+  rateShow as saveShowRating,
+} from '@/lib/services/user-shows';
 import {
   markEpisodeWatched, unmarkEpisodeWatched, markEpisodesWatched, markCompletedShowsWatched,
   markShowWatched, unmarkShowWatched,
 } from '@/lib/services/watch-history';
 import type { WatchStatus } from '@prisma/client';
 
-// Pages showing a show that just moved to COMPLETED
+function revalidateWatchStatusPages() {
+  revalidatePath('/dashboard');
+  revalidatePath('/library');
+  revalidatePath('/binge');
+  revalidatePath('/termine');
+}
+
+// Pages showing shows that just moved to COMPLETED
 function revalidateCompleted(showIds: string[]) {
+  if (!showIds.length) return;
+  revalidateWatchStatusPages();
   for (const showId of showIds) {
-    revalidatePath('/dashboard');
     revalidatePath(`/show/${showId}`);
   }
 }
@@ -33,13 +46,9 @@ export async function upsertUserShow(data: { showId: string; status: WatchStatus
   const session = await requireSession();
   const { showId, status } = upsertSchema.parse(data);
 
-  await db.userShow.upsert({
-    where: { userId_showId: { userId: session.user.id, showId } },
-    update: { status },
-    create: { userId: session.user.id, showId, status },
-  });
+  await saveUserShow(session.user.id, showId, status);
 
-  revalidatePath('/dashboard');
+  revalidateWatchStatusPages();
   revalidatePath(`/show/${showId}`);
 }
 
@@ -49,11 +58,9 @@ export async function removeUserShow(rawShowId: string) {
   const session = await requireSession();
   const showId = idSchema.parse(rawShowId);
 
-  await db.userShow.delete({
-    where: { userId_showId: { userId: session.user.id, showId } },
-  }).catch(() => null); // ignore si absent
+  await deleteUserShow(session.user.id, showId);
 
-  revalidatePath('/dashboard');
+  revalidateWatchStatusPages();
   revalidatePath(`/show/${showId}`);
 }
 
@@ -107,8 +114,7 @@ export async function markAllCompletedEpisodesWatched(): Promise<{ count: number
   const count = await markCompletedShowsWatched(session.user.id);
   if (!count) return { count };
 
-  revalidatePath('/termine');
-  revalidatePath('/dashboard');
+  revalidateWatchStatusPages();
   return { count };
 }
 
@@ -120,7 +126,7 @@ export async function markShowAllWatched(rawShowId: string) {
   if (!(await markShowWatched(session.user.id, showId))) return;
 
   revalidatePath(`/show/${showId}`);
-  revalidatePath('/dashboard');
+  revalidateWatchStatusPages();
 }
 
 // ── Tout marquer comme non vu ───────────────────────────────────────────────
@@ -131,8 +137,7 @@ export async function unmarkShowAllWatched(rawShowId: string) {
   await unmarkShowWatched(session.user.id, showId);
 
   revalidatePath(`/show/${showId}`);
-  revalidatePath('/dashboard');
-  revalidatePath('/termine');
+  revalidateWatchStatusPages();
 }
 
 // ── Toggle notification pour un show ────────────────────────────────────────
@@ -142,11 +147,7 @@ export async function toggleShowNotif(rawShowId: string, rawEnabled: boolean) {
   const showId = idSchema.parse(rawShowId);
   const enabled = z.boolean().parse(rawEnabled);
 
-  // updateMany is a no-op if the show is not in the user's list (avoids Prisma P2025)
-  await db.userShow.updateMany({
-    where: { userId: session.user.id, showId },
-    data: { notifyEnabled: enabled },
-  });
+  await saveShowNotif(session.user.id, showId, enabled);
 
   revalidatePath(`/show/${showId}`);
 }
@@ -158,15 +159,7 @@ export async function rateShow(rawShowId: string, rawRating: number | null) {
   const showId = idSchema.parse(rawShowId);
   const parsedRating = ratingSchema.parse(rawRating);
 
-  // Clearing a rating (0 or null) stores null so average ratings stay accurate
-  const rating = parsedRating === null || parsedRating <= 0
-    ? null
-    : Math.round(parsedRating * 2) / 2;
-
-  await db.userShow.updateMany({
-    where: { userId: session.user.id, showId },
-    data: { rating },
-  });
+  await saveShowRating(session.user.id, showId, parsedRating);
 
   revalidatePath(`/show/${showId}`);
 }

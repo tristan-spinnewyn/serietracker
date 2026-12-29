@@ -1,6 +1,7 @@
 import { db } from '@/lib/db';
 import { batchFetchAnilistData, parseAnilistProviders, parseAnilistProviderLinks, buildAnilistEpisodes, stripHtml, mapAnilistStatus } from '@/lib/anilist/client';
-import { ANILIST_RELATION_MAP, inverseRelationType } from '@/lib/shows/relations';
+import { ANILIST_RELATION_MAP } from '@/lib/shows/relations';
+import { linkShowsBothWays } from '@/lib/services/show-relations';
 import { checkAndNotifySequels } from '@/lib/sync/show-notifications';
 import type { ShowStatus } from '@prisma/client';
 
@@ -28,26 +29,21 @@ export async function syncRelations(
   const KEPT = new Set(['SEQUEL', 'PREQUEL', 'SIDE_STORY', 'ALTERNATIVE', 'PARENT']);
   const edges = (relations?.edges ?? [])
     .filter(e => KEPT.has(e.relationType) && e.node.type === 'ANIME');
+  if (!edges.length) return;
+
+  const relIds = [...new Set(edges.map(e => e.node.id))];
+  const existingShows = await db.show.findMany({
+    where: { anilistId: { in: relIds } },
+    select: { id: true, anilistId: true },
+  });
+  const byAnilistId = new Map(existingShows.map(s => [s.anilistId, s.id]));
 
   for (const edge of edges) {
-    const relShow = await db.show.findUnique({
-      where: { anilistId: edge.node.id },
-      select: { id: true },
-    });
-    if (!relShow) continue; // pas encore importé → skip
+    const targetId = byAnilistId.get(edge.node.id);
+    if (!targetId || targetId === showId) continue;
 
     const relType = ANILIST_RELATION_MAP[edge.relationType] ?? 'RELATED';
-
-    await db.showRelation.upsert({
-      where: { fromShowId_toShowId: { fromShowId: showId, toShowId: relShow.id } },
-      update: {},
-      create: { fromShowId: showId, toShowId: relShow.id, type: relType },
-    });
-    await db.showRelation.upsert({
-      where: { fromShowId_toShowId: { fromShowId: relShow.id, toShowId: showId } },
-      update: {},
-      create: { fromShowId: relShow.id, toShowId: showId, type: inverseRelationType(relType) },
-    });
+    await linkShowsBothWays(showId, targetId, relType);
   }
 }
 

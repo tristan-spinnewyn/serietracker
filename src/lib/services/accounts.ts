@@ -1,5 +1,6 @@
 import { compare, hash } from 'bcryptjs';
 import { db } from '@/lib/db';
+import { isUniqueConstraintError } from '@/lib/prisma-errors';
 
 const BCRYPT_COST = 12;
 const AVATAR_COLORS = ['#A855F7', '#FB7185', '#34D399', '#FBBF24', '#60A5FA'];
@@ -17,9 +18,16 @@ export async function createAccount(
   if (existing) return { error: 'Un compte existe déjà avec cet email.' };
 
   const color = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)];
-  await db.user.create({
-    data: { name, email, passwordHash: await hash(password, BCRYPT_COST), initials: initialsFor(name), color },
-  });
+  try {
+    await db.user.create({
+      data: { name, email, passwordHash: await hash(password, BCRYPT_COST), initials: initialsFor(name), color },
+    });
+  } catch (err) {
+    if (isUniqueConstraintError(err)) {
+      return { error: 'Un compte existe déjà avec cet email.' };
+    }
+    throw err;
+  }
   return { success: true };
 }
 
@@ -44,4 +52,8 @@ export async function changePassword(
 
 export async function updateProfile(userId: string, { name, color }: { name: string; color: string }): Promise<void> {
   await db.user.update({ where: { id: userId }, data: { name, color, initials: initialsFor(name) } });
+}
+
+export async function updateUserPlatforms(userId: string, platforms: string[]): Promise<void> {
+  await db.user.update({ where: { id: userId }, data: { platforms } });
 }

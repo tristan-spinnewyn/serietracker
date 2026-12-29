@@ -1,8 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { mockUserShowFindMany, mockUserEpisodeFindMany, mockUserFindUniqueOrThrow } = vi.hoisted(() => ({
+const {
+  mockUserShowFindMany,
+  mockUserEpisodeFindMany,
+  mockEpisodeFindMany,
+  mockShowFindMany,
+  mockUserFindUniqueOrThrow,
+} = vi.hoisted(() => ({
   mockUserShowFindMany: vi.fn(),
   mockUserEpisodeFindMany: vi.fn(),
+  mockEpisodeFindMany: vi.fn(),
+  mockShowFindMany: vi.fn(),
   mockUserFindUniqueOrThrow: vi.fn(),
 }));
 
@@ -11,11 +19,92 @@ vi.mock('@/lib/db', () => ({
     user: { findUniqueOrThrow: mockUserFindUniqueOrThrow },
     userShow: { findMany: mockUserShowFindMany },
     userEpisode: { findMany: mockUserEpisodeFindMany },
+    episode: { findMany: mockEpisodeFindMany },
+    show: { findMany: mockShowFindMany },
   },
 }));
 
-import { getCompletedShows } from '@/lib/services/library';
+import { getCompletedShows, getLibrary } from '@/lib/services/library';
+import { getFinishedShows } from '@/lib/services/finished-shows';
 import { getUserSettings } from '@/lib/services/user-settings';
+
+describe('getLibrary', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it('bounds userEpisode.findMany to fetched showIds', async () => {
+    mockUserShowFindMany.mockResolvedValue([
+      {
+        status: 'WATCHING',
+        rating: 4.5,
+        show: { id: 's1', type: 'ANIME', seasons: [{ _count: { episodes: 2 } }] },
+      },
+    ]);
+    mockUserEpisodeFindMany.mockResolvedValue([{ episodeId: 'ep1' }]);
+    mockEpisodeFindMany.mockResolvedValue([
+      { id: 'ep1', season: { showId: 's1' } },
+      { id: 'ep2', season: { showId: 's1' } },
+    ]);
+
+    const res = await getLibrary('u1', {});
+
+    expect(mockUserEpisodeFindMany).toHaveBeenCalledWith({
+      where: { userId: 'u1', episode: { season: { showId: { in: ['s1'] } } } },
+      select: { episodeId: true },
+    });
+    expect(res.cards[0].watchedCount).toBe(1);
+    expect(res.cards[0].totalEps).toBe(2);
+  });
+
+  it('skips userEpisode and episode queries when userShows is empty', async () => {
+    mockUserShowFindMany.mockResolvedValue([]);
+
+    const res = await getLibrary('u1', {});
+
+    expect(res.cards).toEqual([]);
+    expect(mockUserEpisodeFindMany).not.toHaveBeenCalled();
+    expect(mockEpisodeFindMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('getFinishedShows', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it('bounds userEpisode.findMany to followed finished showIds', async () => {
+    mockUserShowFindMany
+      .mockResolvedValueOnce([
+        { show: { id: 'a1', type: 'ANIME', runtime: 24, seasons: [{ episodes: [{ id: 'ep1' }, { id: 'ep2' }] }] } },
+      ])
+      .mockResolvedValueOnce([
+        { show: { id: 's1', type: 'SERIES', runtime: 45, seasons: [{ episodes: [{ id: 'ep3' }] }] } },
+      ]);
+    mockShowFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    mockUserEpisodeFindMany.mockResolvedValueOnce([{ episodeId: 'ep1' }]);
+
+    const res = await getFinishedShows('u1');
+
+    expect(mockUserEpisodeFindMany).toHaveBeenCalledWith({
+      where: { userId: 'u1', episode: { season: { showId: { in: ['a1', 's1'] } } } },
+      select: { episodeId: true },
+    });
+    expect(res.following[0].watched).toBe(1);
+    expect(res.followingSeries[0].watched).toBe(0);
+  });
+
+  it('skips userEpisode.findMany when user follows no finished shows', async () => {
+    mockUserShowFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    mockShowFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+
+    const res = await getFinishedShows('u1');
+
+    expect(res.following).toEqual([]);
+    expect(res.followingSeries).toEqual([]);
+    expect(mockUserEpisodeFindMany).not.toHaveBeenCalled();
+  });
+});
 
 describe('getCompletedShows', () => {
   beforeEach(() => {

@@ -41,16 +41,14 @@ export async function unmarkEpisodeWatched(userId: string, episodeId: string): P
 
 /** Marks several episodes as watched. Returns the shows that became COMPLETED. */
 export async function markEpisodesWatched(userId: string, episodeIds: string[]): Promise<string[]> {
-  await db.$transaction(
-    episodeIds.map(episodeId =>
-      db.userEpisode.upsert({
-        where: { userId_episodeId: { userId, episodeId } },
-        update: {},
-        create: { userId, episodeId },
-      }),
-    ),
-  );
-  return afterEpisodesWatched(userId, episodeIds);
+  const uniqueIds = [...new Set(episodeIds)];
+  if (!uniqueIds.length) return [];
+
+  await db.userEpisode.createMany({
+    data: uniqueIds.map(episodeId => ({ userId, episodeId })),
+    skipDuplicates: true,
+  });
+  return afterEpisodesWatched(userId, uniqueIds);
 }
 
 /** Marks every episode of the user's COMPLETED shows as watched. Returns how many were added. */

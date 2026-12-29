@@ -1,10 +1,9 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { changePassword, updateProfile as saveProfile } from '@/lib/services/accounts';
+import { changePassword, updateProfile as saveProfile, updateUserPlatforms } from '@/lib/services/accounts';
 import { z } from 'zod';
 import { requireSession } from '@/lib/session';
-import { db } from '@/lib/db';
 import { PROVIDERS } from '@/lib/constants';
 import { passwordSchema } from '@/lib/validation';
 
@@ -49,7 +48,7 @@ const platformsSchema = z
 export async function updatePlatforms(rawPlatforms: string[]) {
   const id = await userId();
   const platforms = platformsSchema.parse(rawPlatforms);
-  await db.user.update({ where: { id }, data: { platforms } });
+  await updateUserPlatforms(id, platforms);
   revalidatePath('/', 'layout');
   return { success: true };
 }
