@@ -71,6 +71,12 @@ jobs:
       - name: Check new code coverage (>= 80%)
         run: npm run test:diff-coverage
 
+      - name: Apply database migrations
+        run: npx prisma migrate deploy
+
+      - name: Integration tests (PostgreSQL)
+        run: npm run test:integration
+
       # `npm run build` = prisma migrate deploy + next build
       # -> valide aussi que les migrations s'appliquent sur une base vierge.
       - name: Build

@@ -58,11 +58,15 @@ export function PushCard({ vapidPublicKey }: { vapidPublicKey: string }) {
           applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
         });
         const json = sub.toJSON();
-        await fetch('/api/push', {
+        const res = await fetch('/api/push', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ endpoint: json.endpoint, keys: json.keys }),
         });
+        if (!res.ok) {
+          await sub.unsubscribe();
+          return;
+        }
         setPushState('subscribed');
       }
     } catch {
