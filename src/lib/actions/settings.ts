@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { requireSession } from '@/lib/session';
 import { db } from '@/lib/db';
 import { PROVIDERS } from '@/lib/constants';
+import { passwordSchema } from '@/lib/validation';
 
 async function userId() {
   return (await requireSession()).user.id;
@@ -28,8 +29,8 @@ export async function updateProfile(data: { name: string; color: string }) {
 // ── Mot de passe ─────────────────────────────────────────────────────────
 
 const pwSchema = z.object({
-  current: z.string().min(1),
-  next:    z.string().min(8),
+  current: z.string().min(1).max(72),
+  next:    passwordSchema,
 });
 
 export async function updatePassword(data: { current: string; next: string }) {
@@ -42,6 +43,7 @@ export async function updatePassword(data: { current: string; next: string }) {
 
 const platformsSchema = z
   .array(z.string().refine(p => Object.hasOwn(PROVIDERS, p), { message: 'Unknown platform' }))
+  .max(50)
   .transform(list => [...new Set(list)]);
 
 export async function updatePlatforms(rawPlatforms: string[]) {

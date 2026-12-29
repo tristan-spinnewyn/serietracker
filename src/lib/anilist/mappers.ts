@@ -1,4 +1,5 @@
 import type { ShowStatus } from '@prisma/client';
+import { isSafeHttpsUrl } from '@/lib/validation';
 
 // Pure helpers turning AniList payloads into our data.
 
@@ -79,7 +80,7 @@ export function parseAnilistProviders(links: Array<{ site: string; type: string;
 export function parseAnilistProviderLinks(links: Array<{ site: string; type: string; url?: string }>): Record<string, string> {
   const result: Record<string, string> = {};
   for (const l of links) {
-    if (l.type !== 'STREAMING' || !l.url) continue;
+    if (l.type !== 'STREAMING' || !l.url || !isSafeHttpsUrl(l.url)) continue;
     const key = ANILIST_SITE_MAP[l.site];
     if (key) result[key] = l.url;
   }

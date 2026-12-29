@@ -36,7 +36,8 @@ export async function getUserSettings(userId: string) {
     showsByStatus[us.status] = (showsByStatus[us.status] ?? 0) + 1;
     if (us.rating != null) ratings.push(us.rating);
     if (us.show.genre) {
-      for (const g of us.show.genre.split(',').map(s => s.trim()).filter(Boolean)) {
+      // TMDB and AniList join genres with " · "; legacy fixtures may use commas
+      for (const g of us.show.genre.split(/[·,]/).map(s => s.trim()).filter(Boolean)) {
         genreCount[g] = (genreCount[g] ?? 0) + 1;
       }
     }

@@ -78,7 +78,7 @@ export function PushCard({ vapidPublicKey }: { vapidPublicKey: string }) {
         Reçois une notification push à 8h pour les nouveaux épisodes de tes shows.
       </p>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', background: 'var(--bg-2)', borderRadius: 10, border: '1px solid var(--line)' }}>
-        <Icon name="bell" size={18} style={{ color: pushState === 'subscribed' ? 'var(--violet)' : 'var(--text-3)', flexShrink: 0 }} />
+        <Icon name="bell" size={18} style={{ color: pushState === 'subscribed' ? 'var(--series)' : 'var(--text-3)', flexShrink: 0 }} />
         <div>
           <div style={{ fontSize: 13.5, fontWeight: 500 }}>Notifications push</div>
           <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 2 }}>

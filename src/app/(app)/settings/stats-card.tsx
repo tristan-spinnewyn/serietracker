@@ -9,7 +9,7 @@ const STATUS_LABELS: Record<string, string> = {
 };
 
 const STATUS_COLORS: Record<string, string> = {
-  WATCHING:      'var(--violet)',
+  WATCHING:      'var(--series)',
   COMPLETED:     'var(--green)',
   PLAN_TO_WATCH: '#60A5FA',
   PAUSED:        '#FBBF24',
@@ -94,7 +94,7 @@ export function StatsCard({ stats }: { stats: Stats }) {
                 <div style={{ flex: 1, height: 5, background: 'var(--bg-3)', borderRadius: 3, overflow: 'hidden' }}>
                   <div style={{
                     height: '100%', borderRadius: 3,
-                    background: 'var(--violet)',
+                    background: 'var(--series)',
                     width: `${(count / maxGenreCount) * 100}%`,
                   }} />
                 </div>

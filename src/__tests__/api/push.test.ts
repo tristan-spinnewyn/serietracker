@@ -87,6 +87,19 @@ describe('/api/push', () => {
       expect(res.status).toBe(400);
     });
 
+    it.each([
+      ['oversized endpoint', { endpoint: `https://fcm.googleapis.com/${'a'.repeat(2050)}`, keys: { p256dh: 'k', auth: 'a' } }],
+      ['empty p256dh', { endpoint: 'https://fcm.googleapis.com/x', keys: { p256dh: '', auth: 'a' } }],
+      ['oversized p256dh', { endpoint: 'https://fcm.googleapis.com/x', keys: { p256dh: 'k'.repeat(257), auth: 'a' } }],
+      ['oversized auth', { endpoint: 'https://fcm.googleapis.com/x', keys: { p256dh: 'k', auth: 'a'.repeat(129) } }],
+    ])('returns 400 for %s', async (_label, payload) => {
+      mockAuth.mockResolvedValue({ user: { id: 'u1' } });
+      const req = new NextRequest('http://localhost/api/push', { method: 'POST', body: JSON.stringify(payload) });
+      const res = await POST(req);
+      expect(res.status).toBe(400);
+      expect(mockUpsert).not.toHaveBeenCalled();
+    });
+
     it('returns 403 and leaves the subscription untouched when the endpoint belongs to another user', async () => {
       mockAuth.mockResolvedValue({ user: { id: 'attacker' } });
       mockFindUnique.mockResolvedValue({ userId: 'victim' });

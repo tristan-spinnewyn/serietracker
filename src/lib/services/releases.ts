@@ -37,11 +37,13 @@ export interface ReleaseItem {
 
 // ── Films ─────────────────────────────────────────────────────────────────
 
+const RELEASES_FETCH_TIMEOUT_MS = 10_000;
+
 async function fetchMovies(section: 'now_playing' | 'upcoming'): Promise<ReleaseItem[]> {
   if (!process.env.TMDB_READ_ACCESS_TOKEN) return [];
   const res = await fetch(
     `${TMDB_BASE}/movie/${section}?language=fr-FR&region=FR&page=1`,
-    { headers: tmdbHeaders(), next: { revalidate: 3600 } }
+    { headers: tmdbHeaders(), next: { revalidate: 3600 }, signal: AbortSignal.timeout(RELEASES_FETCH_TIMEOUT_MS) }
   );
   if (!res.ok) return [];
   const data = await res.json();
@@ -73,7 +75,7 @@ async function fetchSeries(section: 'on_the_air' | 'airing_today'): Promise<Rele
   if (!process.env.TMDB_READ_ACCESS_TOKEN) return [];
   const res = await fetch(
     `${TMDB_BASE}/tv/${section}?language=fr-FR&page=1`,
-    { headers: tmdbHeaders(), next: { revalidate: 3600 } }
+    { headers: tmdbHeaders(), next: { revalidate: 3600 }, signal: AbortSignal.timeout(RELEASES_FETCH_TIMEOUT_MS) }
   );
   if (!res.ok) return [];
   const data = await res.json();
@@ -138,10 +140,12 @@ async function fetchAiringAnime(): Promise<ReleaseItem[]> {
     },
     body: JSON.stringify({ query, variables: { season, year } }),
     next: { revalidate: 3600 },
+    signal: AbortSignal.timeout(RELEASES_FETCH_TIMEOUT_MS),
   });
   if (!res.ok) return [];
-  const { data } = await res.json();
-  if (data?.errors) return [];
+  const json = await res.json();
+  if (json?.errors) return [];
+  const { data } = json;
 
   return (data?.Page?.media ?? []).map((m: Record<string, unknown>) => {
     const title = m.title as Record<string, string>;
@@ -193,11 +197,9 @@ export async function getReleases(userId: string, type: string) {
   const movies = Array.from(moviesMap.values())
     .sort((a, b) => (a.releaseDate ?? '').localeCompare(b.releaseDate ?? ''));
 
-  const allItems = [...movies, ...onAir, ...anime];
-
-  // Batch lookup : cherche quels items sont déjà en base
-  const anilistIds = allItems.map(i => i.anilistId).filter((id): id is number => id !== null);
-  const tmdbIds    = allItems.map(i => i.tmdbId).filter((id): id is number => id !== null);
+  // Batch lookup: only TV series and anime live in db.show (TMDB movie IDs are a separate namespace)
+  const anilistIds = anime.map(i => i.anilistId).filter((id): id is number => id !== null);
+  const tmdbIds    = onAir.map(i => i.tmdbId).filter((id): id is number => id !== null);
 
   const [inDbAnilist, inDbTmdb] = await Promise.all([
     anilistIds.length ? db.show.findMany({ where: { anilistId: { in: anilistIds } }, select: { id: true, anilistId: true } }) : [],
@@ -219,8 +221,8 @@ export async function getReleases(userId: string, type: string) {
 
   const withLocalId = (items: ReleaseItem[]) =>
     items.map(i => {
-      const localId = i.anilistId ? (byAnilist.get(i.anilistId) ?? null)
-                    : i.tmdbId   ? (byTmdb.get(i.tmdbId)    ?? null)
+      const localId = i.type === 'ANIME' && i.anilistId ? (byAnilist.get(i.anilistId) ?? null)
+                    : i.type === 'SERIES' && i.tmdbId   ? (byTmdb.get(i.tmdbId)       ?? null)
                     : null;
       return { ...i, localId, userHasShow: localId ? inUserList.has(localId) : false };
     });

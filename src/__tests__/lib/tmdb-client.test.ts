@@ -247,6 +247,24 @@ describe('TMDB client', () => {
         providers: ['netflix'],
         providerLinks: { netflix: 'https://justwatch.com/fr/x' },
       });
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        expect.stringContaining('/watch/providers'),
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+    });
+
+    it('drops non-https JustWatch links returned by TMDB', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          results: { FR: { link: 'javascript:alert(1)', flatrate: [{ provider_id: 8 }] } },
+        }),
+      });
+
+      expect(await fetchTmdbProviders(42)).toEqual({
+        providers: ['netflix'],
+        providerLinks: {},
+      });
     });
 
     it.each([

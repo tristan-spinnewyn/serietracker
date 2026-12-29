@@ -294,6 +294,32 @@ describe('Show Page & ShowDetail', () => {
       await waitFor(() => {
         expect(mockRateShow).toHaveBeenCalledWith('s1', 4);
       });
+
+      // Clicking the active rating clears it with null (never 0)
+      fireEvent.click(star4);
+
+      await waitFor(() => {
+        expect(mockRateShow).toHaveBeenCalledWith('s1', null);
+      });
+    });
+
+    it('hides the notification toggle button when the user is not following the show', () => {
+      render(<ShowDetail {...defaultProps} userStatus={null} />);
+      expect(screen.queryByRole('button', { name: /Notifs/i })).toBeNull();
+    });
+
+    it('waits for upsertUserShow to resolve before calling router.refresh', async () => {
+      let resolveUpsert!: () => void;
+      mockUpsertUserShow.mockImplementation(() => new Promise<void>(r => { resolveUpsert = r; }));
+      render(<ShowDetail {...defaultProps} />);
+
+      fireEvent.click(screen.getByRole('button', { name: /En cours/i }));
+      expect(mockRefresh).not.toHaveBeenCalled();
+
+      resolveUpsert();
+      await waitFor(() => {
+        expect(mockRefresh).toHaveBeenCalledTimes(1);
+      });
     });
 
     it('permet de marquer tous les épisodes comme vus', async () => {

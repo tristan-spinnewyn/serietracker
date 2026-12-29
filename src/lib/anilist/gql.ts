@@ -7,6 +7,8 @@ const ENDPOINT = 'https://graphql.anilist.co';
 // Doc : https://docs.anilist.co/guide/rate-limiting
 const MIN_INTERVAL_MS = 2000;
 const LOW_REMAINING_THRESHOLD = 5; // backoff proactif quand on s'approche de la limite
+const EXTERNAL_FETCH_TIMEOUT_MS = 10_000;
+export const MAX_QUEUE_WAIT_MS = 15_000;
 
 // nextSlotAt = timestamp ms du prochain envoi autorisé.
 // On le réserve AVANT le fetch → race-safe entre callers concurrents (cron + resync manuel + import).
@@ -22,6 +24,13 @@ let lastAnilistErrorMessage: string | null = null;
 
 export function getLastAnilistError(): string | null {
   return lastAnilistErrorMessage;
+}
+
+/** Test helper: resets module-level pacing and cooldown state. */
+export function resetAnilistGqlState(): void {
+  nextSlotAt = 0;
+  apiDisabledUntil = 0;
+  lastAnilistErrorMessage = null;
 }
 
 function isApiDisabledError(errors: AnilistGqlError[] | undefined): boolean {
@@ -54,19 +63,32 @@ export async function gql<T>(query: string, variables: Record<string, unknown>, 
 
   const now = Date.now();
   const mySlot = Math.max(now, nextSlotAt);
+  // Shed load instead of letting bursts push nextSlotAt arbitrarily far into the future
+  if (mySlot - now > MAX_QUEUE_WAIT_MS) {
+    lastAnilistErrorMessage = 'AniList request queue saturated';
+    return null;
+  }
   nextSlotAt = mySlot + MIN_INTERVAL_MS;
   if (mySlot > now) await new Promise(r => setTimeout(r, mySlot - now));
 
-  const res = await fetch(ENDPOINT, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
-      // Cloudflare devant graphql.anilist.co renvoie 403 aux requêtes sans UA identifiable
-      'User-Agent': 'SeriesTracker/1.0 (+self-hosted)',
-    },
-    body: JSON.stringify({ query, variables }),
-  });
+  let res: Response;
+  try {
+    res = await fetch(ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        // Cloudflare devant graphql.anilist.co renvoie 403 aux requêtes sans UA identifiable
+        'User-Agent': 'SeriesTracker/1.0 (+self-hosted)',
+      },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(EXTERNAL_FETCH_TIMEOUT_MS),
+    });
+  } catch (err) {
+    lastAnilistErrorMessage = err instanceof Error ? err.message : String(err);
+    console.error(`[AniList] fetch error — ${lastAnilistErrorMessage}`);
+    return null;
+  }
 
   // Backoff proactif : si on s'approche de la limite, on saute jusqu'au reset
   const remaining = parseInt(res.headers.get('X-RateLimit-Remaining') ?? '', 10);

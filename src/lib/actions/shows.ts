@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { requireSession } from '@/lib/session';
 import { db } from '@/lib/db';
-import { idListSchema } from '@/lib/validation';
+import { idSchema, idListSchema } from '@/lib/validation';
 import { consumeRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import {
   markEpisodeWatched, unmarkEpisodeWatched, markEpisodesWatched, markCompletedShowsWatched,
@@ -23,9 +23,11 @@ function revalidateCompleted(showIds: string[]) {
 // ── Ajouter / modifier le statut d'un show ──────────────────────────────────
 
 const upsertSchema = z.object({
-  showId: z.string(),
+  showId: idSchema,
   status: z.enum(['WATCHING', 'COMPLETED', 'PLAN_TO_WATCH', 'DROPPED', 'PAUSED']),
 });
+
+const ratingSchema = z.number().finite().min(0).max(5).nullable();
 
 export async function upsertUserShow(data: { showId: string; status: WatchStatus }) {
   const session = await requireSession();
@@ -43,8 +45,9 @@ export async function upsertUserShow(data: { showId: string; status: WatchStatus
 
 // ── Supprimer un show de sa liste ────────────────────────────────────────────
 
-export async function removeUserShow(showId: string) {
+export async function removeUserShow(rawShowId: string) {
   const session = await requireSession();
+  const showId = idSchema.parse(rawShowId);
 
   await db.userShow.delete({
     where: { userId_showId: { userId: session.user.id, showId } },
@@ -56,8 +59,10 @@ export async function removeUserShow(showId: string) {
 
 // ── Marquer / démarquer un épisode ───────────────────────────────────────────
 
-export async function toggleEpisode(episodeId: string, watched: boolean) {
+export async function toggleEpisode(rawEpisodeId: string, rawWatched: boolean) {
   const session = await requireSession();
+  const episodeId = idSchema.parse(rawEpisodeId);
+  const watched = z.boolean().parse(rawWatched);
 
   if (watched) {
     revalidateCompleted(await markEpisodeWatched(session.user.id, episodeId));
@@ -70,8 +75,9 @@ export async function toggleEpisode(episodeId: string, watched: boolean) {
 
 // ── Réimporter manuellement un show ─────────────────────────────────────────
 
-export async function resyncShow(showId: string) {
+export async function resyncShow(rawShowId: string) {
   const session = await requireSession();
+  const showId = idSchema.parse(rawShowId);
   if (!consumeRateLimit(`resync:${session.user.id}`, RATE_LIMITS.resyncPerUser).allowed) {
     throw new Error('Trop de synchronisations, réessaie dans une minute.');
   }
@@ -108,8 +114,9 @@ export async function markAllCompletedEpisodesWatched(): Promise<{ count: number
 
 // ── Tout marquer comme vu et passer en Terminé ──────────────────────────────
 
-export async function markShowAllWatched(showId: string) {
+export async function markShowAllWatched(rawShowId: string) {
   const session = await requireSession();
+  const showId = idSchema.parse(rawShowId);
   if (!(await markShowWatched(session.user.id, showId))) return;
 
   revalidatePath(`/show/${showId}`);
@@ -118,8 +125,9 @@ export async function markShowAllWatched(showId: string) {
 
 // ── Tout marquer comme non vu ───────────────────────────────────────────────
 
-export async function unmarkShowAllWatched(showId: string) {
+export async function unmarkShowAllWatched(rawShowId: string) {
   const session = await requireSession();
+  const showId = idSchema.parse(rawShowId);
   await unmarkShowWatched(session.user.id, showId);
 
   revalidatePath(`/show/${showId}`);
@@ -129,11 +137,14 @@ export async function unmarkShowAllWatched(showId: string) {
 
 // ── Toggle notification pour un show ────────────────────────────────────────
 
-export async function toggleShowNotif(showId: string, enabled: boolean) {
+export async function toggleShowNotif(rawShowId: string, rawEnabled: boolean) {
   const session = await requireSession();
+  const showId = idSchema.parse(rawShowId);
+  const enabled = z.boolean().parse(rawEnabled);
 
-  await db.userShow.update({
-    where: { userId_showId: { userId: session.user.id, showId } },
+  // updateMany is a no-op if the show is not in the user's list (avoids Prisma P2025)
+  await db.userShow.updateMany({
+    where: { userId: session.user.id, showId },
     data: { notifyEnabled: enabled },
   });
 
@@ -142,14 +153,19 @@ export async function toggleShowNotif(showId: string, enabled: boolean) {
 
 // ── Noter un show ────────────────────────────────────────────────────────────
 
-export async function rateShow(showId: string, rating: number) {
+export async function rateShow(rawShowId: string, rawRating: number | null) {
   const session = await requireSession();
+  const showId = idSchema.parse(rawShowId);
+  const parsedRating = ratingSchema.parse(rawRating);
 
-  const r = Math.min(5, Math.max(0, Math.round(rating * 2) / 2));
+  // Clearing a rating (0 or null) stores null so average ratings stay accurate
+  const rating = parsedRating === null || parsedRating <= 0
+    ? null
+    : Math.round(parsedRating * 2) / 2;
 
-  await db.userShow.update({
-    where: { userId_showId: { userId: session.user.id, showId } },
-    data: { rating: r },
+  await db.userShow.updateMany({
+    where: { userId: session.user.id, showId },
+    data: { rating },
   });
 
   revalidatePath(`/show/${showId}`);

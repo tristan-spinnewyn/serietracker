@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { consumeRateLimit, getClientIp, resetRateLimits } from '@/lib/rate-limit';
+import { consumeRateLimit, getClientIp, resetRateLimits, MAX_WINDOWS } from '@/lib/rate-limit';
 
 describe('consumeRateLimit', () => {
   const rule = { limit: 3, windowMs: 60_000 };
@@ -48,6 +48,17 @@ describe('consumeRateLimit', () => {
     consumeRateLimit('fresh', rule);
     // An expired key starts a brand new window
     for (let i = 0; i < 3; i++) expect(consumeRateLimit('k0', rule).allowed).toBe(true);
+  });
+
+  it('evicts the oldest active entry once MAX_WINDOWS is reached', () => {
+    for (let i = 0; i < 3; i++) consumeRateLimit('oldest', rule);
+    expect(consumeRateLimit('oldest', rule).allowed).toBe(false);
+
+    // Fill the map past MAX_WINDOWS with non-expired distinct keys
+    for (let i = 0; i < MAX_WINDOWS; i++) consumeRateLimit(`active-${i}`, rule);
+
+    // 'oldest' was evicted to keep memory bounded, so it gets a fresh window
+    expect(consumeRateLimit('oldest', rule).allowed).toBe(true);
   });
 });
 

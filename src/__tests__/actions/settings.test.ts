@@ -77,6 +77,15 @@ describe('settings actions', () => {
         data: { passwordHash: 'hash-nouveau', sessionVersion: { increment: 1 } },
       });
     });
+
+    it.each([
+      ['current password over 72 chars', { current: 'a'.repeat(73), next: 'newpassword123' }],
+      ['next password over 72 chars', { current: 'correct', next: 'b'.repeat(73) }],
+    ])('rejects %s', async (_label, payload) => {
+      mockAuth.mockResolvedValue({ user: { id: 'u1' } });
+      await expect(updatePassword(payload)).rejects.toThrow();
+      expect(mockFindUniqueOrThrow).not.toHaveBeenCalled();
+    });
   });
 
   describe('updatePlatforms', () => {
@@ -108,6 +117,7 @@ describe('settings actions', () => {
       ['an unknown platform', ['netflix', 'not-a-provider']],
       ['a non-array payload', 'netflix'],
       ['non-string values', [42]],
+      ['an oversized platform array', Array.from({ length: 51 }, () => 'netflix')],
     ])('rejects %s', async (_label, platforms) => {
       mockAuth.mockResolvedValue({ user: { id: 'u1' } });
       // @ts-expect-error -- server actions receive untrusted input at runtime

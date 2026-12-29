@@ -113,4 +113,19 @@ describe('syncFromAnilist', () => {
     expect(await syncFromAnilist('otaku')).toEqual({ status: 'rate_limited' });
     expect(mockFetchAnilistUserList).not.toHaveBeenCalled();
   });
+
+  it('rejects empty or invalid usernames without consuming a rate-limit token', async () => {
+    mockAuth.mockResolvedValue({ user: { id: 'u1' } });
+    mockFetchAnilistUserList.mockResolvedValue([]);
+
+    for (let i = 0; i < 5; i++) {
+      expect(await syncFromAnilist('   ')).toEqual({ status: 'error' });
+    }
+    // @ts-expect-error -- runtime untrusted input
+    expect(await syncFromAnilist(123)).toEqual({ status: 'error' });
+    expect(await syncFromAnilist('a'.repeat(51))).toEqual({ status: 'error' });
+
+    // A valid sync still succeeds because invalid calls did not consume quota
+    expect(await syncFromAnilist('otaku')).toEqual({ status: 'ok', imported: 0, skipped: 0, errors: 0 });
+  });
 });

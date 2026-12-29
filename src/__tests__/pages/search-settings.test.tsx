@@ -238,6 +238,7 @@ describe('Search & Settings Pages', () => {
       expect(screen.getByText('Paramètres')).toBeDefined();
       expect(screen.getByDisplayValue('Léa')).toBeDefined();
       expect(screen.getByText('lea@example.com')).toBeDefined();
+      expect(document.body.innerHTML).not.toContain('var(--violet)');
     });
   });
 

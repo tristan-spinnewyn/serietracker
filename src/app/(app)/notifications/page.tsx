@@ -81,7 +81,7 @@ export default async function NotificationsPage() {
                   width: 3,
                   alignSelf: 'stretch',
                   borderRadius: 2,
-                  background: isUnread ? 'var(--violet)' : 'transparent',
+                  background: isUnread ? 'var(--series)' : 'transparent',
                   flexShrink: 0,
                 }}
               />
@@ -101,7 +101,7 @@ export default async function NotificationsPage() {
                 </div>
               </div>
               {isUnread && (
-                <div style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--violet)', flexShrink: 0, marginTop: 5 }} />
+                <div style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--series)', flexShrink: 0, marginTop: 5 }} />
               )}
             </div>
           );

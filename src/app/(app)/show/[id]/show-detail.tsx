@@ -46,8 +46,10 @@ export function ShowDetail({ show, seasons, nextEp, userStatus, notifyEnabled: i
   };
 
   const handleStatus = (status: WatchStatus) => {
-    startTransition(() => upsertUserShow({ showId: show.id, status }));
-    router.refresh();
+    startTransition(async () => {
+      await upsertUserShow({ showId: show.id, status });
+      router.refresh();
+    });
   };
 
   const handleToggleNotify = () => {
@@ -57,8 +59,10 @@ export function ShowDetail({ show, seasons, nextEp, userStatus, notifyEnabled: i
   };
 
   const handleRemove = () => {
-    startTransition(() => removeUserShow(show.id));
-    router.push('/dashboard');
+    startTransition(async () => {
+      await removeUserShow(show.id);
+      router.push('/dashboard');
+    });
   };
 
   const handleMarkAllWatched = () => {
@@ -68,8 +72,10 @@ export function ShowDetail({ show, seasons, nextEp, userStatus, notifyEnabled: i
 
   const handleUnmarkAllWatched = () => {
     setWatched(new Set());
-    startTransition(() => unmarkShowAllWatched(show.id));
-    router.refresh();
+    startTransition(async () => {
+      await unmarkShowAllWatched(show.id);
+      router.refresh();
+    });
   };
 
   const handleMarkWatched = (episodeIds: string[]) => {

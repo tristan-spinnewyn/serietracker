@@ -80,6 +80,16 @@ describe('parseAnilistProviderLinks', () => {
   it('retourne {} pour un tableau vide', () => {
     expect(parseAnilistProviderLinks([])).toEqual({});
   });
+
+  it('drops non-https and invalid provider URLs', () => {
+    const result = parseAnilistProviderLinks([
+      { site: 'Crunchyroll', type: 'STREAMING', url: 'javascript:alert(1)' },
+      { site: 'Netflix', type: 'STREAMING', url: 'http://netflix.com/title/1' },
+      { site: 'ADN', type: 'STREAMING', url: 'not-a-url' },
+      { site: 'Disney Plus', type: 'STREAMING', url: 'https://www.disneyplus.com/series/1' },
+    ]);
+    expect(result).toEqual({ disney: 'https://www.disneyplus.com/series/1' });
+  });
 });
 
 describe('stripHtml', () => {

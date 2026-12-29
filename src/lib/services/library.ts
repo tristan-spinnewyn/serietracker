@@ -73,7 +73,18 @@ export async function getLibrary(userId: string, filter: { status?: WatchStatus;
 
 /** Completed shows of the user (optionally of one type) with their total watch time. */
 export async function getCompletedShows(userId: string, type?: MediaType) {
-  const completed = await userShowsWithEpisodeCounts(userId, { status: 'COMPLETED', type });
+  const [completed, allCompleted] = await Promise.all([
+    userShowsWithEpisodeCounts(userId, { status: 'COMPLETED', type }),
+    // Counts describe all completed shows so category filter tabs never vanish when filtered
+    type
+      ? db.userShow.findMany({
+          where: { userId, status: 'COMPLETED' },
+          select: { show: { select: { type: true } } },
+        })
+      : Promise.resolve(null),
+  ]);
+
+  const countsSource = allCompleted ?? completed;
 
   const rows = completed.map(us => {
     const totalEps = totalEpisodes(us.show);
@@ -85,7 +96,7 @@ export async function getCompletedShows(userId: string, type?: MediaType) {
     rows,
     totalHours: rows.reduce((a, r) => a + r.hours, 0),
     totalEps: rows.reduce((a, r) => a + r.totalEps, 0),
-    animeCount: completed.filter(us => us.show.type === 'ANIME').length,
-    seriesCount: completed.filter(us => us.show.type === 'SERIES').length,
+    animeCount: countsSource.filter(us => us.show.type === 'ANIME').length,
+    seriesCount: countsSource.filter(us => us.show.type === 'SERIES').length,
   };
 }

@@ -81,14 +81,16 @@ export function ShowHero({ show, isAnime, userStatus, totalEps, notifyEnabled, i
                 <Icon name="check" size={14} />
                 {userStatus ? WATCH_LABEL[userStatus] : 'À regarder'}
               </button>
-              <button
-                className={`btn ${notifyEnabled ? 'active' : ''}`}
-                onClick={onToggleNotify}
-                disabled={isPending}
-                title={notifyEnabled ? 'Désactiver les notifications' : 'Activer les notifications'}
-              >
-                <Icon name="bell" size={14} />{notifyEnabled ? 'Notifs on' : 'Notifs off'}
-              </button>
+              {userStatus && (
+                <button
+                  className={`btn ${notifyEnabled ? 'active' : ''}`}
+                  onClick={onToggleNotify}
+                  disabled={isPending}
+                  title={notifyEnabled ? 'Désactiver les notifications' : 'Activer les notifications'}
+                >
+                  <Icon name="bell" size={14} />{notifyEnabled ? 'Notifs on' : 'Notifs off'}
+                </button>
+              )}
               <button className="btn" onClick={() => setShowListModal(true)}><Icon name="plus" size={14} />Liste</button>
               <button
                 className="btn btn-icon-only"
