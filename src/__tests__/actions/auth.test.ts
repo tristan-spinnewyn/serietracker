@@ -154,4 +154,33 @@ describe('registerAction', () => {
     expect(res).toEqual({ error: 'Trop de tentatives. Réessaie plus tard.' });
     expect(mockCreate).toHaveBeenCalledTimes(5);
   });
+
+  it('rejects non-string email payloads safely without throwing a TypeError', async () => {
+    process.env.ALLOW_REGISTRATION = 'false';
+    process.env.ALLOWED_EMAILS = '';
+
+    // @ts-expect-error -- server actions receive untrusted payloads at runtime
+    const res = await registerAction({ name: 'Test', email: 123, password: 'securePassword1' });
+    expect(res).toEqual({ error: 'Inscriptions fermées. Demande une invitation.' });
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it('blocks an empty email when ALLOWED_EMAILS is unset and registration is closed', async () => {
+    process.env.ALLOW_REGISTRATION = 'false';
+    delete process.env.ALLOWED_EMAILS;
+
+    const res = await registerAction({ name: 'Test', email: '', password: 'securePassword1' });
+    expect(res).toEqual({ error: 'Inscriptions fermées. Demande une invitation.' });
+  });
+
+  it('rejects passwords exceeding 72 characters', async () => {
+    const res = await registerAction({
+      name: 'Test',
+      email: 'longpw@example.com',
+      password: 'a'.repeat(73),
+    });
+
+    expect(res).toEqual({ error: 'Données invalides.' });
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
 });

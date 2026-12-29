@@ -18,21 +18,34 @@ interface Window {
 }
 
 const PRUNE_THRESHOLD = 1000;
+const PRUNE_INTERVAL_MS = 10_000;
+export const MAX_WINDOWS = 10_000;
 const windows = new Map<string, Window>();
+let lastPrunedAt = 0;
 
 function pruneExpired(now: number) {
   for (const [key, w] of windows) {
     if (w.resetAt <= now) windows.delete(key);
   }
+  lastPrunedAt = now;
 }
 
 /** Records one call for `key` and tells whether it is within `rule`. */
 export function consumeRateLimit(key: string, rule: RateLimitRule): RateLimitResult {
   const now = Date.now();
-  if (windows.size >= PRUNE_THRESHOLD) pruneExpired(now);
+  if (
+    windows.size >= MAX_WINDOWS ||
+    (windows.size >= PRUNE_THRESHOLD && now - lastPrunedAt >= PRUNE_INTERVAL_MS)
+  ) {
+    pruneExpired(now);
+  }
 
   let w = windows.get(key);
   if (!w || w.resetAt <= now) {
+    if (!w && windows.size >= MAX_WINDOWS) {
+      const oldest = windows.keys().next().value;
+      if (oldest !== undefined) windows.delete(oldest);
+    }
     w = { count: 0, resetAt: now + rule.windowMs };
     windows.set(key, w);
   }
@@ -44,6 +57,7 @@ export function consumeRateLimit(key: string, rule: RateLimitRule): RateLimitRes
 /** Test helper: forgets every counter. */
 export function resetRateLimits() {
   windows.clear();
+  lastPrunedAt = 0;
 }
 
 /**

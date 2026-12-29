@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { RelationType } from '@prisma/client';
 import { requireSession } from '@/lib/session';
 import { db } from '@/lib/db';
-import { idSchema, idListSchema } from '@/lib/validation';
+import { idSchema, idListSchema, emailSchema } from '@/lib/validation';
 import {
   isListMember, appendShowToList, deleteListItem, reorderListItems, inviteToList,
 } from '@/lib/services/shared-lists';
@@ -41,8 +41,10 @@ export async function createList(data: { name: string; emoji?: string; color?: s
 
 // ── Ajouter un show à une liste ──────────────────────────────────────────────
 
-export async function addShowToList(listId: string, showId: string) {
+export async function addShowToList(rawListId: string, rawShowId: string) {
   const session = await requireSession();
+  const listId = idSchema.parse(rawListId);
+  const showId = idSchema.parse(rawShowId);
   if (!(await isListMember(listId, session.user.id))) throw new Error('Accès refusé');
 
   await appendShowToList(listId, showId, session.user.id);
@@ -51,8 +53,10 @@ export async function addShowToList(listId: string, showId: string) {
 
 // ── Retirer un show d'une liste ──────────────────────────────────────────────
 
-export async function removeShowFromList(listId: string, showId: string) {
+export async function removeShowFromList(rawListId: string, rawShowId: string) {
   const session = await requireSession();
+  const listId = idSchema.parse(rawListId);
+  const showId = idSchema.parse(rawShowId);
   if (!(await isListMember(listId, session.user.id))) throw new Error('Accès refusé');
 
   await deleteListItem(listId, showId);
@@ -75,17 +79,22 @@ export async function linkShows(rawFromId: string, rawToId: string, rawType: Rel
 
 // ── Partager une liste avec un utilisateur ───────────────────────────────────
 
-export async function addMemberToList(listId: string, email: string) {
+export async function addMemberToList(rawListId: string, rawEmail: string) {
   const session = await requireSession();
-  const result = await inviteToList(listId, session.user.id, email);
+  const listId = idSchema.parse(rawListId);
+  const parsedEmail = emailSchema.safeParse(rawEmail);
+  if (!parsedEmail.success) return { error: 'Email invalide.' };
+
+  const result = await inviteToList(listId, session.user.id, parsedEmail.data);
   if ('success' in result) revalidatePath('/lists');
   return result;
 }
 
 // ── Réordonner les items d'une liste ────────────────────────────────────────
 
-export async function reorderList(listId: string, rawShowIds: string[]) {
+export async function reorderList(rawListId: string, rawShowIds: string[]) {
   const session = await requireSession();
+  const listId = idSchema.parse(rawListId);
   const orderedShowIds = idListSchema(MAX_LIST_ITEMS).parse(rawShowIds);
   if (!(await isListMember(listId, session.user.id))) throw new Error('Accès refusé');
 

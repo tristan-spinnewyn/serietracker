@@ -203,5 +203,17 @@ describe('lists actions', () => {
       await expect(reorderList('list-1', ids)).rejects.toThrow();
       expect(mockTransaction).not.toHaveBeenCalled();
     });
+
+    it('rejects invalid listId/showId/email across list actions', async () => {
+      await expect(addShowToList('', 'show-1')).rejects.toThrow();
+      await expect(addShowToList('list-1', '')).rejects.toThrow();
+      await expect(removeShowFromList('', 'show-1')).rejects.toThrow();
+      await expect(reorderList('', ['show-1'])).rejects.toThrow();
+
+      // @ts-expect-error -- runtime untrusted input
+      const badEmail = await addMemberToList('list-1', { bad: true });
+      expect(badEmail).toEqual({ error: 'Email invalide.' });
+      expect(mockListMemberFindUnique).not.toHaveBeenCalled();
+    });
   });
 });

@@ -4,13 +4,13 @@ import { saveSubscription, removeSubscription } from '@/lib/services/push-subscr
 import { z } from 'zod';
 import { isAllowedPushEndpoint } from '@/lib/notifications/push-endpoint';
 
-const endpointSchema = z.string().url();
+const endpointSchema = z.string().max(2048).url();
 
 const subSchema = z.object({
   endpoint: endpointSchema.refine(isAllowedPushEndpoint, { message: 'Unknown push service' }),
   keys: z.object({
-    p256dh: z.string(),
-    auth: z.string(),
+    p256dh: z.string().min(1).max(256),
+    auth: z.string().min(1).max(128),
   }),
 });
 

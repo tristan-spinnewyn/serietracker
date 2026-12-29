@@ -11,7 +11,10 @@ export async function syncFromTmdb(
 ): Promise<{ newStatus: ShowStatus; newTotalSeasons: number }> {
   if (!process.env.TMDB_READ_ACCESS_TOKEN) throw new Error('TMDB_READ_ACCESS_TOKEN manquant');
 
-  const res = await fetch(`${TMDB_BASE}/tv/${tmdbId}?language=fr-FR`, { headers: tmdbHeaders() });
+  const res = await fetch(`${TMDB_BASE}/tv/${tmdbId}?language=fr-FR`, {
+    headers: tmdbHeaders(),
+    signal: AbortSignal.timeout(10_000),
+  });
   if (!res.ok) throw new Error(`TMDB ${res.status}`);
   const data = await res.json();
 
@@ -57,7 +60,7 @@ export async function syncFromTmdb(
 
     const sRes = await fetch(
       `${TMDB_BASE}/tv/${tmdbId}/season/${s.season_number}?language=fr-FR`,
-      { headers: tmdbHeaders() },
+      { headers: tmdbHeaders(), signal: AbortSignal.timeout(10_000) },
     );
     if (!sRes.ok) continue;
     const sData = await sRes.json();

@@ -9,10 +9,12 @@ import {
   AnilistApiError,
   ANILIST_MAX_SEARCH_PAGES,
 } from '@/lib/anilist/client';
+import { gql, resetAnilistGqlState } from '@/lib/anilist/gql';
 
 describe('Anilist client', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    resetAnilistGqlState();
     // Run delayed callbacks immediately so pacing and retries don't slow the tests
     vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void) => {
       fn();
@@ -354,6 +356,41 @@ describe('Anilist client', () => {
       await expect(
         batchFetchAnilistData([1], { throwOnApiFailure: true })
       ).rejects.toThrow(AnilistApiError);
+    });
+  });
+
+  describe('gql transport guards', () => {
+    it('passes an AbortSignal timeout to fetch and returns null on network/timeout errors', async () => {
+      const fetchMock = vi.fn().mockRejectedValue(new Error('timeout'));
+      globalThis.fetch = fetchMock;
+
+      const res = await gql('{ Media { id } }', {});
+      expect(res).toBeNull();
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('graphql.anilist.co'),
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+      expect(getLastAnilistError()).toContain('timeout');
+    });
+
+    it('rejects requests immediately when the pacing queue exceeds MAX_QUEUE_WAIT_MS', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        headers: new Headers(),
+        json: async () => ({ data: { ok: true } }),
+      } as unknown as Response);
+      globalThis.fetch = fetchMock;
+
+      // Queue 10 calls at the exact same timestamp (2s spacing -> 9th waits 16s > 15s cap)
+      const calls = Array.from({ length: 10 }, () => gql<{ ok: boolean }>('{ ok }', {}));
+      await vi.runAllTimersAsync();
+      const results = await Promise.all(calls);
+
+      expect(results.some(r => r === null)).toBe(true);
+      expect(fetchMock.mock.calls.length).toBeLessThan(10);
+      vi.useRealTimers();
     });
   });
 });

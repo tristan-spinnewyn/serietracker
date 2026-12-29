@@ -62,8 +62,8 @@ export function RatingCard({ showId, initialRating }: { showId: string; initialR
 
   // Clicking the current rating clears it
   const handleRate = (stars: number) => {
-    const next = rating === stars ? 0 : stars;
-    setRating(next || null);
+    const next = rating === stars ? null : stars;
+    setRating(next);
     startTransition(() => rateShow(showId, next));
   };
 

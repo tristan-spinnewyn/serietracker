@@ -190,6 +190,16 @@ describe('/api/shows/import', () => {
     expect(res.status).toBe(400);
   });
 
+  it('returns 400 when the body is malformed JSON', async () => {
+    mockAuth.mockResolvedValue({ user: { id: 'u1' } });
+    const req = new NextRequest('http://localhost/api/shows/import', {
+      method: 'POST',
+      body: '{invalid json',
+    });
+    const res = await importPost(req);
+    expect(res.status).toBe(400);
+  });
+
   it('importe via TMDB avec succès', async () => {
     mockAuth.mockResolvedValue({ user: { id: 'u1' } });
     mockImportShowFromTmdb.mockResolvedValue({ id: 'imported-tmdb' });

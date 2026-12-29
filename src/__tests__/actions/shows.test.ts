@@ -5,6 +5,7 @@ const {
   mockUserShowUpsert,
   mockUserShowDelete,
   mockUserShowUpdate,
+  mockUserShowUpdateMany,
   mockUserShowFindMany,
   mockUserShowFindUnique,
   mockEpisodeFindUnique,
@@ -26,6 +27,7 @@ const {
   mockUserShowUpsert: vi.fn(),
   mockUserShowDelete: vi.fn(),
   mockUserShowUpdate: vi.fn(),
+  mockUserShowUpdateMany: vi.fn(),
   mockUserShowFindMany: vi.fn(),
   mockUserShowFindUnique: vi.fn(),
   mockEpisodeFindUnique: vi.fn(),
@@ -51,6 +53,7 @@ vi.mock('@/lib/db', () => ({
       upsert: mockUserShowUpsert,
       delete: mockUserShowDelete,
       update: mockUserShowUpdate,
+      updateMany: mockUserShowUpdateMany,
       findMany: mockUserShowFindMany,
       findUnique: mockUserShowFindUnique,
     },
@@ -361,28 +364,68 @@ describe('shows actions', () => {
   });
 
   describe('toggleShowNotif', () => {
-    it('met à jour notifyEnabled pour le show', async () => {
-      mockUserShowUpdate.mockResolvedValue({});
+    it('met à jour notifyEnabled pour le show via updateMany pour éviter P2025', async () => {
+      mockUserShowUpdateMany.mockResolvedValue({ count: 1 });
 
       await toggleShowNotif('s1', true);
-      expect(mockUserShowUpdate).toHaveBeenCalledWith({
-        where: { userId_showId: { userId: 'u1', showId: 's1' } },
+      expect(mockUserShowUpdateMany).toHaveBeenCalledWith({
+        where: { userId: 'u1', showId: 's1' },
         data: { notifyEnabled: true },
       });
       expect(mockRevalidatePath).toHaveBeenCalledWith('/show/s1');
     });
+
+    it('rejects invalid showId or non-boolean enabled flag', async () => {
+      await expect(toggleShowNotif('', true)).rejects.toThrow();
+      // @ts-expect-error -- runtime untrusted input
+      await expect(toggleShowNotif('s1', 'yes')).rejects.toThrow();
+      expect(mockUserShowUpdateMany).not.toHaveBeenCalled();
+    });
   });
 
   describe('rateShow', () => {
-    it('enregistre la note arrondie par tranche de 0.5 entre 0 et 5', async () => {
-      mockUserShowUpdate.mockResolvedValue({});
+    it('enregistre la note arrondie par tranche de 0.5 entre 0.5 et 5', async () => {
+      mockUserShowUpdateMany.mockResolvedValue({ count: 1 });
 
       await rateShow('s1', 4.3);
-      expect(mockUserShowUpdate).toHaveBeenCalledWith({
-        where: { userId_showId: { userId: 'u1', showId: 's1' } },
+      expect(mockUserShowUpdateMany).toHaveBeenCalledWith({
+        where: { userId: 'u1', showId: 's1' },
         data: { rating: 4.5 },
       });
       expect(mockRevalidatePath).toHaveBeenCalledWith('/show/s1');
+    });
+
+    it.each([0, null])('stores null when clearing a rating with %s', async (value) => {
+      mockUserShowUpdateMany.mockResolvedValue({ count: 1 });
+
+      await rateShow('s1', value);
+      expect(mockUserShowUpdateMany).toHaveBeenCalledWith({
+        where: { userId: 'u1', showId: 's1' },
+        data: { rating: null },
+      });
+    });
+
+    it.each([
+      ['NaN', Number.NaN],
+      ['Infinity', Number.POSITIVE_INFINITY],
+      ['negative value', -1],
+      ['value above 5', 6],
+      ['non-number string', '5'],
+    ])('rejects invalid rating (%s)', async (_label, value) => {
+      // @ts-expect-error -- runtime untrusted input
+      await expect(rateShow('s1', value)).rejects.toThrow();
+      expect(mockUserShowUpdateMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('runtime id validation on remaining show actions', () => {
+    it('rejects empty or invalid ids', async () => {
+      await expect(removeUserShow('')).rejects.toThrow();
+      await expect(toggleEpisode('', true)).rejects.toThrow();
+      await expect(resyncShow('')).rejects.toThrow();
+      await expect(markShowAllWatched('')).rejects.toThrow();
+      await expect(unmarkShowAllWatched('')).rejects.toThrow();
+      await expect(upsertUserShow({ showId: '', status: 'WATCHING' })).rejects.toThrow();
     });
   });
 });

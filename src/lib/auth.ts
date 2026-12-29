@@ -4,12 +4,16 @@ import { compare } from 'bcryptjs';
 import { z } from 'zod';
 import { db } from '@/lib/db';
 import { authConfig } from '@/lib/auth.config';
-import { emailSchema } from '@/lib/validation';
+import { emailSchema, passwordSchema } from '@/lib/validation';
 import { consumeRateLimit, getClientIp, RATE_LIMITS } from '@/lib/rate-limit';
+
+// Valid cost-12 bcrypt hash used when an email does not exist, so response timing
+// cannot be used to enumerate registered accounts.
+const DUMMY_BCRYPT_HASH = '$2b$12$C6UzMDM.H6dfI/f/IKxGhu6N7R7T8T0dQ0F8x9y2Z3a4b5c6d7e8f';
 
 const loginSchema = z.object({
   email: emailSchema,
-  password: z.string().min(8),
+  password: passwordSchema,
 });
 
 class RateLimitedSignin extends CredentialsSignin {
@@ -18,9 +22,13 @@ class RateLimitedSignin extends CredentialsSignin {
 
 function assertLoginAllowed(email: string, request: Request | undefined) {
   const ip = request ? getClientIp(request.headers) : 'unknown';
-  const byEmail = consumeRateLimit(`login:email:${email.toLowerCase()}`, RATE_LIMITS.loginPerEmail);
+  // Check the IP bucket first so an already-blocked IP cannot pollute email buckets
   const byIp = consumeRateLimit(`login:ip:${ip}`, RATE_LIMITS.loginPerIp);
-  if (!byEmail.allowed || !byIp.allowed) throw new RateLimitedSignin();
+  if (!byIp.allowed) throw new RateLimitedSignin();
+
+  // Scope per-email attempts to (ip, email) so one attacker cannot lock a victim out globally
+  const byIpAndEmail = consumeRateLimit(`login:ip-email:${ip}:${email.toLowerCase()}`, RATE_LIMITS.loginPerEmail);
+  if (!byIpAndEmail.allowed) throw new RateLimitedSignin();
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -56,7 +64,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         assertLoginAllowed(email, request);
 
         const user = await db.user.findUnique({ where: { email } });
-        if (!user) return null;
+        if (!user) {
+          await compare(password, DUMMY_BCRYPT_HASH);
+          return null;
+        }
 
         const valid = await compare(password, user.passwordHash);
         if (!valid) return null;

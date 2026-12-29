@@ -128,11 +128,22 @@ describe('NextAuth credentials provider authorize', () => {
     expect(res).toBeNull();
   });
 
-  it('retourne null si l\'utilisateur n\'existe pas en base', async () => {
+  it('rejects passwords longer than 72 bytes before bcrypt comparison', async () => {
+    const authorize = getAuthorize();
+    const res = await authorize({ email: 'test@example.com', password: 'a'.repeat(73) });
+    expect(res).toBeNull();
+    expect(mockFindUnique).not.toHaveBeenCalled();
+    expect(mockCompare).not.toHaveBeenCalled();
+  });
+
+  it('retourne null si l\'utilisateur n\'existe pas en base tout en exécutant une comparaison bcrypt factice', async () => {
     mockFindUnique.mockResolvedValue(null);
+    mockCompare.mockResolvedValue(true);
     const authorize = getAuthorize();
     const res = await authorize({ email: 'test@example.com', password: 'password123' });
     expect(res).toBeNull();
+    expect(mockCompare).toHaveBeenCalledTimes(1);
+    expect(mockCompare).toHaveBeenCalledWith('password123', expect.stringMatching(/^\$2[aby]\$/));
   });
 
   it('retourne null si le mot de passe est incorrect', async () => {
@@ -179,21 +190,27 @@ describe('NextAuth credentials provider authorize', () => {
       headers: { 'x-real-ip': ip },
     });
 
-    it('blocks an email after 10 attempts, whatever its case, without checking the password', async () => {
+    it('blocks an IP+email pair after 10 attempts, whatever its case, without locking out another IP', async () => {
       mockFindUnique.mockResolvedValue(null);
       const authorize = getAuthorize();
       for (let i = 0; i < 10; i++) {
-        await authorize({ email: 'victim@example.com', password: 'password123' }, requestFrom(`10.0.0.${i}`));
+        await authorize({ email: 'victim@example.com', password: 'password123' }, requestFrom('10.0.0.1'));
       }
       mockFindUnique.mockClear();
 
       await expect(
-        authorize({ email: 'Victim@Example.com', password: 'password123' }, requestFrom('10.0.1.1')),
+        authorize({ email: 'Victim@Example.com', password: 'password123' }, requestFrom('10.0.0.1')),
       ).rejects.toMatchObject({ code: 'rate_limited' });
       expect(mockFindUnique).not.toHaveBeenCalled();
+
+      // Another IP is not locked out of the same account
+      await expect(
+        authorize({ email: 'victim@example.com', password: 'password123' }, requestFrom('10.0.0.2')),
+      ).resolves.toBeNull();
+      expect(mockFindUnique).toHaveBeenCalledTimes(1);
     });
 
-    it('blocks an IP after 30 attempts spread over different emails', async () => {
+    it('blocks an IP after 30 attempts spread over different emails without touching email buckets once blocked', async () => {
       mockFindUnique.mockResolvedValue(null);
       const authorize = getAuthorize();
       for (let i = 0; i < 30; i++) {

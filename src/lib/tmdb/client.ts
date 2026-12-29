@@ -1,7 +1,9 @@
 import { uniqueBy } from '@/lib/unique-by';
+import { isSafeHttpsUrl } from '@/lib/validation';
 import type { ShowStatus } from '@prisma/client';
 
 export const TMDB_BASE = 'https://api.themoviedb.org/3';
+const TMDB_FETCH_TIMEOUT_MS = 10_000;
 
 export function tmdbHeaders() {
   return { Authorization: `Bearer ${process.env.TMDB_READ_ACCESS_TOKEN}` };
@@ -55,7 +57,7 @@ export interface TmdbProviders {
 export async function fetchTmdbProviders(tmdbId: number): Promise<TmdbProviders | null> {
   const res = await fetch(
     `${TMDB_BASE}/tv/${tmdbId}/watch/providers`,
-    { headers: tmdbHeaders() },
+    { headers: tmdbHeaders(), signal: AbortSignal.timeout(TMDB_FETCH_TIMEOUT_MS) },
   ).catch(() => null);
   if (!res?.ok) return null;
   const data = await res.json();
@@ -71,7 +73,7 @@ export async function fetchTmdbProviders(tmdbId: number): Promise<TmdbProviders 
   )];
 
   // JustWatch link (lien global du show en France)
-  const justWatchUrl: string | null = fr.link ?? null;
+  const justWatchUrl: string | null = typeof fr.link === 'string' && isSafeHttpsUrl(fr.link) ? fr.link : null;
   const providerLinks: Record<string, string> = {};
   if (justWatchUrl) keys.forEach(k => { providerLinks[k] = justWatchUrl; });
 
@@ -113,7 +115,7 @@ function mapTmdbSearchResult(r: Record<string, unknown>): TmdbSearchResult {
 async function fetchTmdbSearchPage(q: string, page: number): Promise<{ results: Record<string, unknown>[]; totalPages: number }> {
   const res = await fetch(
     `${TMDB_BASE}/search/tv?query=${encodeURIComponent(q)}&language=fr-FR&page=${page}`,
-    { headers: tmdbHeaders() }
+    { headers: tmdbHeaders(), signal: AbortSignal.timeout(TMDB_FETCH_TIMEOUT_MS) }
   );
   if (!res.ok) return { results: [], totalPages: 0 };
   const data = await res.json();
@@ -142,7 +144,7 @@ export async function fetchTmdbDetail(tmdbId: number): Promise<TmdbShowDetail | 
 
   const res = await fetch(
     `${TMDB_BASE}/tv/${tmdbId}?language=fr-FR`,
-    { headers: tmdbHeaders() }
+    { headers: tmdbHeaders(), signal: AbortSignal.timeout(TMDB_FETCH_TIMEOUT_MS) }
   );
   if (!res.ok) return null;
 
@@ -154,7 +156,7 @@ export async function fetchTmdbDetail(tmdbId: number): Promise<TmdbShowDetail | 
 
     const sRes = await fetch(
       `${TMDB_BASE}/tv/${tmdbId}/season/${s.season_number}?language=fr-FR`,
-      { headers: tmdbHeaders() }
+      { headers: tmdbHeaders(), signal: AbortSignal.timeout(TMDB_FETCH_TIMEOUT_MS) }
     );
     const sData = sRes.ok ? await sRes.json() : { episodes: [] };
 

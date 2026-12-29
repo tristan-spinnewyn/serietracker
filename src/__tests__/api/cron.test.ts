@@ -5,8 +5,8 @@ const {
   mockShowFindMany,
   mockSyncLogCreate,
   mockEpisodeFindMany,
-  mockNotificationCreate,
-  mockNotificationFindFirst,
+  mockNotificationCreateMany,
+  mockNotificationFindMany,
   mockSyncShow,
   mockBatchSyncAnilistShows,
   mockSendPushToUser,
@@ -14,8 +14,8 @@ const {
   mockShowFindMany: vi.fn(),
   mockSyncLogCreate: vi.fn(),
   mockEpisodeFindMany: vi.fn(),
-  mockNotificationCreate: vi.fn(),
-  mockNotificationFindFirst: vi.fn(),
+  mockNotificationCreateMany: vi.fn(),
+  mockNotificationFindMany: vi.fn(),
   mockSyncShow: vi.fn(),
   mockBatchSyncAnilistShows: vi.fn(),
   mockSendPushToUser: vi.fn(),
@@ -27,8 +27,8 @@ vi.mock('@/lib/db', () => ({
     syncLog: { create: mockSyncLogCreate },
     episode: { findMany: mockEpisodeFindMany },
     notification: {
-      create: mockNotificationCreate,
-      findFirst: mockNotificationFindFirst,
+      createMany: mockNotificationCreateMany,
+      findMany: mockNotificationFindMany,
     },
   },
 }));
@@ -144,9 +144,9 @@ describe('Cron API routes', () => {
         },
       ]);
 
-      // deduplication check
-      mockNotificationFindFirst.mockResolvedValue(null);
-      mockNotificationCreate.mockResolvedValue({});
+      // deduplication check: none sent yet today
+      mockNotificationFindMany.mockResolvedValue([]);
+      mockNotificationCreateMany.mockResolvedValue({ count: 2 });
       mockSendPushToUser.mockResolvedValue({});
 
       const req = new NextRequest('http://localhost/api/cron/send-notifications', {
@@ -158,8 +158,71 @@ describe('Cron API routes', () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.sent).toBe(2);
-      expect(mockNotificationCreate).toHaveBeenCalledTimes(2);
-      expect(mockSendPushToUser).toHaveBeenCalledTimes(2);
+      expect(mockNotificationCreateMany).toHaveBeenCalledTimes(1);
+      // notifyUsers batches into a single push per user
+      expect(mockSendPushToUser).toHaveBeenCalledTimes(1);
+    });
+
+    it('deduplicates NEW_EPISODE on rerun and still notifies both episodes of a double-episode premiere tomorrow', async () => {
+      mockEpisodeFindMany.mockResolvedValueOnce([
+        {
+          id: 'ep-today',
+          number: 5,
+          title: 'Le grand départ',
+          season: { number: 1, show: { id: 's1', title: 'Série A', userShows: [{ userId: 'u1' }] } },
+        },
+      ]);
+      mockEpisodeFindMany.mockResolvedValueOnce([
+        {
+          id: 'ep-tom-1',
+          number: 1,
+          title: 'Part 1',
+          season: { number: 2, show: { id: 's2', title: 'Série B', userShows: [{ userId: 'u1' }] } },
+        },
+        {
+          id: 'ep-tom-2',
+          number: 2,
+          title: 'Part 2',
+          season: { number: 2, show: { id: 's2', title: 'Série B', userShows: [{ userId: 'u1' }] } },
+        },
+      ]);
+
+      // Today's NEW_EPISODE and tomorrow's E1 were already sent earlier today; tomorrow's E2 was not
+      mockNotificationFindMany.mockResolvedValue([
+        {
+          userId: 'u1',
+          showId: 's1',
+          type: 'NEW_EPISODE',
+          body: "S1 · E5 — Le grand départ sort aujourd'hui",
+        },
+        {
+          userId: 'u1',
+          showId: 's2',
+          type: 'EPISODE_TOMORROW',
+          body: 'S2 · E1 sort demain',
+        },
+      ]);
+      mockNotificationCreateMany.mockResolvedValue({ count: 1 });
+      mockSendPushToUser.mockResolvedValue({});
+
+      const req = new NextRequest('http://localhost/api/cron/send-notifications', {
+        method: 'POST',
+        headers: { authorization: 'Bearer super-secret' },
+      });
+
+      const res = await sendNotifsPost(req);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ sent: 1 });
+      expect(mockNotificationCreateMany).toHaveBeenCalledWith({
+        data: [
+          expect.objectContaining({
+            userId: 'u1',
+            showId: 's2',
+            type: 'EPISODE_TOMORROW',
+            body: 'S2 · E2 sort demain',
+          }),
+        ],
+      });
     });
   });
 });

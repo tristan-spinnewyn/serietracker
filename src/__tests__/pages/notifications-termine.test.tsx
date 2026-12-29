@@ -93,6 +93,7 @@ describe('Notifications & Terminé Pages', () => {
       expect(screen.getByText('Arcane')).toBeDefined();
       expect(screen.getByText('S2 · E1 est disponible')).toBeDefined();
       expect(screen.getByText('Saison terminée')).toBeDefined();
+      expect(document.body.innerHTML).not.toContain('var(--violet)');
     });
   });
 

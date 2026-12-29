@@ -156,4 +156,53 @@ describe('GET /api/releases', () => {
     expect(body.error).toBe('Erreur serveur');
     expect(JSON.stringify(body)).not.toMatch(/Erreur DB|Crash/);
   });
+
+  it('never matches TMDB movies against local TV series sharing the same numeric tmdbId', async () => {
+    mockAuth.mockResolvedValue({ user: { id: 'u1' } });
+
+    globalThis.fetch = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes('/movie/now_playing')) {
+        return {
+          ok: true,
+          json: async () => ({ results: [{ id: 600, title: 'Movie 600', release_date: '2026-05-01' }] }),
+        } as Response;
+      }
+      if (url.includes('/movie/upcoming')) {
+        return { ok: true, json: async () => ({ results: [] }) } as Response;
+      }
+      if (url.includes('/tv/on_the_air')) {
+        return {
+          ok: true,
+          json: async () => ({ results: [{ id: 600, name: 'Series 600', first_air_date: '2026-05-01' }] }),
+        } as Response;
+      }
+      if (url.includes('graphql.anilist.co')) {
+        return {
+          ok: true,
+          json: async () => ({ errors: [{ message: 'Rate limited' }], data: null }),
+        } as Response;
+      }
+      return { ok: false } as Response;
+    });
+
+    mockShowFindMany.mockImplementation(async ({ where }: { where: { tmdbId?: { in: number[] } } }) => {
+      if (where.tmdbId) return [{ id: 'local-series-600', tmdbId: 600 }];
+      return [];
+    });
+    mockUserShowFindMany.mockResolvedValue([{ showId: 'local-series-600' }]);
+
+    const res = await GET(new NextRequest('http://localhost/api/releases?type=all'));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+
+    expect(body.movies[0].localId).toBeNull();
+    expect(body.movies[0].userHasShow).toBe(false);
+    expect(body.series[0].localId).toBe('local-series-600');
+    expect(body.series[0].userHasShow).toBe(true);
+    expect(body.anime).toEqual([]);
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
 });
