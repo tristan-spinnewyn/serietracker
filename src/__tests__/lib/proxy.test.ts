@@ -27,6 +27,20 @@ describe('proxy middleware', () => {
     expect(config.matcher[0]).toContain('_next/static');
   });
 
+  it('excludes sw.js, svg, and png assets in the matcher while matching app routes', () => {
+    const matcherRegex = new RegExp(`^${config.matcher[0]}$`);
+    expect(matcherRegex.test('/sw.js')).toBe(false);
+    expect(matcherRegex.test('/next.svg')).toBe(false);
+    expect(matcherRegex.test('/icons/logo.svg')).toBe(false);
+    expect(matcherRegex.test('/icon.png')).toBe(false);
+    expect(matcherRegex.test('/favicon.ico')).toBe(false);
+    expect(matcherRegex.test('/_next/static/chunk.js')).toBe(false);
+
+    expect(matcherRegex.test('/dashboard')).toBe(true);
+    expect(matcherRegex.test('/api/shows')).toBe(true);
+    expect(matcherRegex.test('/sw.json')).toBe(true);
+  });
+
   it('laisse passer les routes publiques sans authentification', () => {
     const middlewareCallback = getCallback();
     const publicPaths = ['/login', '/register', '/api/auth/providers', '/api/health', '/api/cron/sync-shows'];
@@ -39,6 +53,30 @@ describe('proxy middleware', () => {
       const res = middlewareCallback(req);
       expect(res.status).not.toBe(401);
       expect(res.headers.get('location')).toBeNull();
+    }
+  });
+
+  it('does not treat prefix-colliding paths as public routes', async () => {
+    const middlewareCallback = getCallback();
+
+    for (const pathname of ['/login-admin', '/register-invite']) {
+      const res = middlewareCallback({
+        nextUrl: { pathname },
+        url: `https://example.com${pathname}`,
+        auth: null,
+      });
+      expect(res.status).toBe(307);
+      expect(res.headers.get('location')).toContain(`/login?callbackUrl=${encodeURIComponent(pathname)}`);
+    }
+
+    for (const pathname of ['/api/authz', '/api/healthcheck', '/api/cronjob']) {
+      const res = middlewareCallback({
+        nextUrl: { pathname },
+        url: `https://example.com${pathname}`,
+        auth: null,
+      });
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({ error: 'Unauthorized' });
     }
   });
 

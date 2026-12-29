@@ -43,10 +43,10 @@ describe('buildSecurityHeaders', () => {
     ]);
   });
 
-  it('allows the Google Fonts stylesheet imported by globals.css and its font files', () => {
+  it('restricts styles and fonts to self-hosted assets without external Google Fonts hosts', () => {
     const csp = cspDirectives(false);
-    expect(csp['style-src']).toContain('https://fonts.googleapis.com');
-    expect(csp['font-src']).toEqual(["'self'", 'https://fonts.gstatic.com']);
+    expect(csp['style-src']).toEqual(["'self'", "'unsafe-inline'"]);
+    expect(csp['font-src']).toEqual(["'self'"]);
   });
 
   it("only allows 'unsafe-eval' in development", () => {

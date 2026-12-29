@@ -1,7 +1,11 @@
-import type { User } from '@/types';
+interface AvatarUser {
+  name: string;
+  color: string;
+  initials: string;
+}
 
 interface AvatarProps {
-  user: User;
+  user: AvatarUser;
   size?: number;
   className?: string;
 }
