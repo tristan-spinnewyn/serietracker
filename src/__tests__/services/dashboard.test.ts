@@ -1,22 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-const {
-  mockUserShowFindMany,
-  mockEpisodeFindMany,
-  mockUserEpisodeFindMany,
-} = vi.hoisted(() => ({
-  mockUserShowFindMany: vi.fn(),
-  mockEpisodeFindMany: vi.fn(),
-  mockUserEpisodeFindMany: vi.fn(),
+const db = vi.hoisted(() => ({
+  userShow: { findMany: vi.fn() },
+  episode: { findMany: vi.fn() },
+  userEpisode: { findMany: vi.fn() },
 }));
 
-vi.mock('@/lib/db', () => ({
-  db: {
-    userShow: { findMany: mockUserShowFindMany },
-    episode: { findMany: mockEpisodeFindMany },
-    userEpisode: { findMany: mockUserEpisodeFindMany },
-  },
-}));
+vi.mock('@/lib/db', () => ({ db }));
 
 import { getDashboard } from '@/lib/services/dashboard';
 
@@ -126,11 +116,11 @@ describe('getDashboard', () => {
       makeActivity('a4', 3 * 86400 * 1000, 'Finale'),   // >= 86400s -> il y a 3 j
     ];
 
-    mockUserShowFindMany
+    db.userShow.findMany
       .mockResolvedValueOnce(watchingRows)
       .mockResolvedValueOnce(planRows);
-    mockEpisodeFindMany.mockResolvedValue(upcomingEps);
-    mockUserEpisodeFindMany
+    db.episode.findMany.mockResolvedValue(upcomingEps);
+    db.userEpisode.findMany
       .mockResolvedValueOnce(recentActivity)
       .mockResolvedValueOnce([{ episodeId: 'e1' }]);
 
@@ -166,5 +156,76 @@ describe('getDashboard', () => {
     ]);
     expect(res.activityEntries[0].detail).toBe('S1 · E1 — Pilot');
     expect(res.activityEntries[1].detail).toBe('S1 · E1');
+  });
+
+  it('orders seasons and episodes ascending and bounds watched userEpisode query to watching shows', async () => {
+    db.userShow.findMany
+      .mockResolvedValueOnce([
+        {
+          id: 'us1',
+          show: {
+            id: 'show-1',
+            title: 'Frieren',
+            type: 'ANIME',
+            genre: 'Fantasy',
+            tmdbId: null,
+            anilistId: 1,
+            posterPath: '/f.jpg',
+            seasons: [
+              {
+                number: 1,
+                episodes: [
+                  { id: 'ep-1', number: 1, title: 'Ep 1', airDate: null },
+                  { id: 'ep-2', number: 2, title: 'Ep 2', airDate: null },
+                ],
+              },
+            ],
+          },
+        },
+      ])
+      .mockResolvedValueOnce([]);
+    db.episode.findMany.mockResolvedValueOnce([]);
+    db.userEpisode.findMany
+      .mockResolvedValueOnce([]) // recentActivity
+      .mockResolvedValueOnce([{ episodeId: 'ep-1' }]); // watchedEps
+
+    const res = await getDashboard('u1');
+
+    expect(db.userShow.findMany).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      include: {
+        show: {
+          include: {
+            seasons: expect.objectContaining({
+              orderBy: { number: 'asc' },
+              include: {
+                episodes: expect.objectContaining({
+                  orderBy: { number: 'asc' },
+                }),
+              },
+            }),
+          },
+        },
+      },
+    }));
+
+    expect(db.userEpisode.findMany).toHaveBeenNthCalledWith(2, {
+      where: { userId: 'u1', episode: { season: { showId: { in: ['show-1'] } } } },
+      select: { episodeId: true },
+    });
+    expect(res.nowCards[0].watchedCount).toBe(1);
+    expect(res.nowCards[0].nextEp?.e).toBe(2);
+  });
+
+  it('skips the watched userEpisode query when the user has no watching shows', async () => {
+    db.userShow.findMany
+      .mockResolvedValueOnce([]) // watchingRows
+      .mockResolvedValueOnce([]); // planRows
+    db.episode.findMany.mockResolvedValueOnce([]);
+    db.userEpisode.findMany.mockResolvedValueOnce([]); // recentActivity only
+
+    const res = await getDashboard('u1');
+
+    expect(res.nowCards).toEqual([]);
+    expect(db.userEpisode.findMany).toHaveBeenCalledTimes(1);
   });
 });

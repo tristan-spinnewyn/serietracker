@@ -69,11 +69,44 @@ describe('notifyCompletedSeasons', () => {
     });
   });
 
-  it('does not notify twice within a week', async () => {
+  it('does not notify twice for the same season within a week', async () => {
     db.userEpisode.count.mockResolvedValue(2);
     db.notification.findFirst.mockResolvedValue({ id: 'n1' });
 
     await notifyCompletedSeasons('u1', ['e2']);
+    expect(db.notification.findFirst).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        userId: 'u1',
+        showId: 's1',
+        type: 'SEASON_COMPLETE',
+        body: 'Tu as terminé la saison 2 !',
+      }),
+    });
     expect(db.notification.create).not.toHaveBeenCalled();
+  });
+
+  it('notifies both seasons when binging two seasons of the same show within a week', async () => {
+    db.episode.findMany.mockResolvedValue([
+      {
+        seasonId: 'se1',
+        season: { id: 'se1', number: 1, showId: 's1', show: { title: 'Frieren' }, episodes: [{ id: 'e1' }] },
+      },
+      {
+        seasonId: 'se2',
+        season: { id: 'se2', number: 2, showId: 's1', show: { title: 'Frieren' }, episodes: [{ id: 'e2' }] },
+      },
+    ]);
+    db.userEpisode.count.mockResolvedValue(1);
+    // Season 1 already notified earlier this week, season 2 has not been notified yet
+    db.notification.findFirst.mockImplementation(async ({ where }: { where: { body?: string } }) =>
+      where.body === 'Tu as terminé la saison 1 !' ? { id: 'n-s1' } : null,
+    );
+
+    await notifyCompletedSeasons('u1', ['e1', 'e2']);
+
+    expect(db.notification.create).toHaveBeenCalledTimes(1);
+    expect(db.notification.create).toHaveBeenCalledWith({
+      data: { userId: 'u1', type: 'SEASON_COMPLETE', title: 'Frieren', body: 'Tu as terminé la saison 2 !', showId: 's1' },
+    });
   });
 });

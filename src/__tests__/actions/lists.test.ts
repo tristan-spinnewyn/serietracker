@@ -5,10 +5,10 @@ const {
   mockSharedListCreate,
   mockListMemberFindUnique,
   mockListMemberCreate,
-  mockListItemCount,
+  mockListItemAggregate,
   mockListItemUpsert,
   mockListItemDelete,
-  mockListItemUpdate,
+  mockListItemUpdateMany,
   mockShowRelationUpsert,
   mockUserFindUnique,
   mockTransaction,
@@ -18,10 +18,10 @@ const {
   mockSharedListCreate: vi.fn(),
   mockListMemberFindUnique: vi.fn(),
   mockListMemberCreate: vi.fn(),
-  mockListItemCount: vi.fn(),
+  mockListItemAggregate: vi.fn(),
   mockListItemUpsert: vi.fn(),
   mockListItemDelete: vi.fn(),
-  mockListItemUpdate: vi.fn(),
+  mockListItemUpdateMany: vi.fn(),
   mockShowRelationUpsert: vi.fn(),
   mockUserFindUnique: vi.fn(),
   mockTransaction: vi.fn(),
@@ -34,10 +34,10 @@ vi.mock('@/lib/db', () => ({
     sharedList: { create: mockSharedListCreate },
     listMember: { findUnique: mockListMemberFindUnique, create: mockListMemberCreate },
     listItem: {
-      count: mockListItemCount,
+      aggregate: mockListItemAggregate,
       upsert: mockListItemUpsert,
       delete: mockListItemDelete,
-      update: mockListItemUpdate,
+      updateMany: mockListItemUpdateMany,
     },
     showRelation: { upsert: mockShowRelationUpsert },
     user: { findUnique: mockUserFindUnique },
@@ -75,6 +75,7 @@ describe('lists actions', () => {
           createdById: 'u1',
           members: { create: { userId: 'u1' } },
         },
+        select: { id: true },
       });
       expect(mockRevalidatePath).toHaveBeenCalledWith('/lists');
     });
@@ -93,7 +94,10 @@ describe('lists actions', () => {
 
     it('ajoute le show avec position calculée', async () => {
       mockListMemberFindUnique.mockResolvedValue({ id: 'mem-1' });
-      mockListItemCount.mockResolvedValue(3);
+      mockTransaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) =>
+        fn({ listItem: { aggregate: mockListItemAggregate, upsert: mockListItemUpsert } }),
+      );
+      mockListItemAggregate.mockResolvedValue({ _max: { position: 2 } });
       mockListItemUpsert.mockResolvedValue({});
 
       await addShowToList('list-1', 'show-1');
@@ -186,10 +190,12 @@ describe('lists actions', () => {
   describe('reorderList', () => {
     it('met à jour les positions dans une transaction', async () => {
       mockListMemberFindUnique.mockResolvedValue({ id: 'mem-1' });
-      mockTransaction.mockResolvedValue([{}, {}]);
+      mockListItemUpdateMany.mockResolvedValue({ count: 1 });
+      mockTransaction.mockResolvedValue([{ count: 1 }, { count: 1 }]);
 
       await reorderList('list-1', ['show-2', 'show-1']);
       expect(mockTransaction).toHaveBeenCalled();
+      expect(mockListItemUpdateMany).toHaveBeenCalledTimes(2);
       expect(mockRevalidatePath).toHaveBeenCalledWith('/lists');
     });
 

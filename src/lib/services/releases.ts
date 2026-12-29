@@ -1,16 +1,9 @@
 import { db } from '@/lib/db';
 import { stripHtml } from '@/lib/anilist/client';
+import { gql } from '@/lib/anilist/gql';
+import { currentAnimeSeason } from '@/lib/anilist/search-filters';
 import { TMDB_BASE, tmdbHeaders } from '@/lib/tmdb/client';
 import { TMDB_IMG_W300 } from '@/lib/constants';
-
-const ANILIST = 'https://graphql.anilist.co';
-
-function currentAnilistSeason(): { season: string; year: number } {
-  const m = new Date().getMonth() + 1;
-  const year = new Date().getFullYear();
-  const season = m <= 3 ? 'WINTER' : m <= 6 ? 'SPRING' : m <= 9 ? 'SUMMER' : 'FALL';
-  return { season, year };
-}
 
 export interface ReleaseItem {
   id: string;
@@ -104,7 +97,7 @@ async function fetchSeries(section: 'on_the_air' | 'airing_today'): Promise<Rele
 // ── Animes AniList ────────────────────────────────────────────────────────
 
 async function fetchAiringAnime(): Promise<ReleaseItem[]> {
-  const { season, year } = currentAnilistSeason();
+  const { season, seasonYear: year } = currentAnimeSeason();
   const query = `
     query ($season: MediaSeason, $year: Int) {
       Page(perPage: 30) {
@@ -131,23 +124,11 @@ async function fetchAiringAnime(): Promise<ReleaseItem[]> {
     }
   `;
 
-  const res = await fetch(ANILIST, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
-      'User-Agent': 'SeriesTracker/1.0 (+self-hosted)',
-    },
-    body: JSON.stringify({ query, variables: { season, year } }),
-    next: { revalidate: 3600 },
-    signal: AbortSignal.timeout(RELEASES_FETCH_TIMEOUT_MS),
-  });
-  if (!res.ok) return [];
-  const json = await res.json();
-  if (json?.errors) return [];
-  const { data } = json;
+  // Route through shared gql() so releases respects AniList rate limiting and outage cooldown
+  const data = await gql<{ Page?: { media?: Record<string, unknown>[] } }>(query, { season, year });
+  if (!data) return [];
 
-  return (data?.Page?.media ?? []).map((m: Record<string, unknown>) => {
+  return (data.Page?.media ?? []).map((m: Record<string, unknown>) => {
     const title = m.title as Record<string, string>;
     const coverImage = m.coverImage as Record<string, string>;
     const nextAiring = m.nextAiringEpisode as { episode: number; airingAt: number } | null;
@@ -174,6 +155,8 @@ async function fetchAiringAnime(): Promise<ReleaseItem[]> {
       network: null,
       tmdbId: null,
       anilistId: m.id as number,
+      localId: null,
+      userHasShow: false,
     };
   });
 }

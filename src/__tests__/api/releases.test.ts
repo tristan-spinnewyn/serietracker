@@ -16,12 +16,14 @@ vi.mock('@/lib/db', () => ({
 }));
 
 import { GET } from '@/app/api/releases/route';
+import { resetAnilistGqlState } from '@/lib/anilist/gql';
 
 describe('GET /api/releases', () => {
   const originalEnv = { ...process.env };
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    resetAnilistGqlState();
     process.env = { ...originalEnv, TMDB_READ_ACCESS_TOKEN: 'fake-token' };
   });
 
@@ -84,6 +86,8 @@ describe('GET /api/releases', () => {
       if (url.includes('graphql.anilist.co')) {
         return {
           ok: true,
+          status: 200,
+          headers: new Headers(),
           json: async () => ({
             data: {
               Page: {
@@ -179,6 +183,8 @@ describe('GET /api/releases', () => {
       if (url.includes('graphql.anilist.co')) {
         return {
           ok: true,
+          status: 200,
+          headers: new Headers(),
           json: async () => ({ errors: [{ message: 'Rate limited' }], data: null }),
         } as Response;
       }

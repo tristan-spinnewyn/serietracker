@@ -45,13 +45,37 @@ export async function isListMember(listId: string, userId: string): Promise<bool
   return member !== null;
 }
 
+/** Creates a shared list with the creator as its initial member. */
+export async function createSharedList(
+  userId: string,
+  { name, emoji, color }: { name: string; emoji: string; color: string },
+): Promise<{ id: string }> {
+  return db.sharedList.create({
+    data: {
+      name,
+      emoji,
+      color,
+      createdById: userId,
+      members: { create: { userId } },
+    },
+    select: { id: true },
+  });
+}
+
 /** Adds a show at the end of a list (no-op if it is already there). */
 export async function appendShowToList(listId: string, showId: string, addedById: string): Promise<void> {
-  const count = await db.listItem.count({ where: { listId } });
-  await db.listItem.upsert({
-    where: { listId_showId: { listId, showId } },
-    update: {},
-    create: { listId, showId, addedById, position: count },
+  await db.$transaction(async tx => {
+    const { _max } = await tx.listItem.aggregate({
+      where: { listId },
+      _max: { position: true },
+    });
+    const nextPosition = (_max.position ?? -1) + 1;
+
+    await tx.listItem.upsert({
+      where: { listId_showId: { listId, showId } },
+      update: {},
+      create: { listId, showId, addedById, position: nextPosition },
+    });
   });
 }
 
@@ -63,10 +87,13 @@ export async function deleteListItem(listId: string, showId: string): Promise<vo
 
 /** Saves the order of a list's items, index = position. */
 export async function reorderListItems(listId: string, orderedShowIds: string[]): Promise<void> {
+  const uniqueShowIds = [...new Set(orderedShowIds)];
+  if (!uniqueShowIds.length) return;
+
   await db.$transaction(
-    orderedShowIds.map((showId, position) =>
-      db.listItem.update({
-        where: { listId_showId: { listId, showId } },
+    uniqueShowIds.map((showId, position) =>
+      db.listItem.updateMany({
+        where: { listId, showId },
         data: { position },
       })
     )

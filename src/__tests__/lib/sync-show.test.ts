@@ -10,6 +10,7 @@ const mockEpisodeUpsert = vi.fn();
 const mockNotificationCreateMany = vi.fn();
 const mockUserShowUpsert = vi.fn();
 const mockShowRelationUpsert = vi.fn();
+const mockTransaction = vi.fn();
 
 vi.mock('@/lib/db', () => ({
   db: {
@@ -36,6 +37,7 @@ vi.mock('@/lib/db', () => ({
     showRelation: {
       upsert: (...args: unknown[]) => mockShowRelationUpsert(...args),
     },
+    $transaction: (...args: unknown[]) => mockTransaction(...args),
   },
 }));
 
@@ -56,6 +58,7 @@ vi.mock('@/lib/anilist/client', async (importOriginal) => ({
 }));
 
 import { syncShow, batchSyncAnilistShows } from '@/lib/sync/sync-show';
+import { syncRelations } from '@/lib/sync/anilist-show-sync';
 
 describe('syncShow', () => {
   beforeEach(() => {
@@ -202,5 +205,42 @@ describe('batchSyncAnilistShows', () => {
     const res = await batchSyncAnilistShows(shows);
     expect(res.synced).toBe(1);
     expect(res.errors).toBe(1);
+  });
+});
+
+describe('syncRelations', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockTransaction.mockResolvedValue([{}, {}]);
+  });
+
+  it('batch-fetches related shows in one query and links them via linkShowsBothWays', async () => {
+    mockFindMany.mockResolvedValue([{ id: 'show-2', anilistId: 202 }]);
+    mockShowRelationUpsert.mockResolvedValue({});
+
+    await syncRelations('show-1', {
+      edges: [
+        { relationType: 'SEQUEL', node: { id: 202, type: 'ANIME', status: 'FINISHED', title: { english: 'S2' } } },
+        { relationType: 'PREQUEL', node: { id: 203, type: 'ANIME', status: 'FINISHED', title: { english: 'S0' } } },
+        { relationType: 'ADAPTATION', node: { id: 999, type: 'MANGA', status: 'FINISHED', title: { english: 'Manga' } } },
+      ],
+    });
+
+    expect(mockFindUnique).not.toHaveBeenCalled();
+    expect(mockFindMany).toHaveBeenCalledWith({
+      where: { anilistId: { in: [202, 203] } },
+      select: { id: true, anilistId: true },
+    });
+    expect(mockTransaction).toHaveBeenCalledTimes(1);
+    expect(mockShowRelationUpsert).toHaveBeenCalledWith({
+      where: { fromShowId_toShowId: { fromShowId: 'show-1', toShowId: 'show-2' } },
+      update: { type: 'SEQUEL' },
+      create: { fromShowId: 'show-1', toShowId: 'show-2', type: 'SEQUEL' },
+    });
+    expect(mockShowRelationUpsert).toHaveBeenCalledWith({
+      where: { fromShowId_toShowId: { fromShowId: 'show-2', toShowId: 'show-1' } },
+      update: { type: 'PREQUEL' },
+      create: { fromShowId: 'show-2', toShowId: 'show-1', type: 'PREQUEL' },
+    });
   });
 });

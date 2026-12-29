@@ -100,13 +100,13 @@ describe('Binge & Library Pages', () => {
     it('affiche l\'état sans séries à rattraper si les listes sont vides', async () => {
       mockUserShowFindMany.mockResolvedValueOnce([]);
       mockUserShowFindMany.mockResolvedValueOnce([]);
-      mockUserEpisodeFindMany.mockResolvedValueOnce([]);
       mockShowFindMany.mockResolvedValueOnce([]);
       mockShowFindMany.mockResolvedValueOnce([]);
 
       const jsx = await BingePage();
       render(jsx);
       expect(screen.getByText("Rien de terminé pour l'instant")).toBeDefined();
+      expect(mockUserEpisodeFindMany).not.toHaveBeenCalled();
     });
   });
 

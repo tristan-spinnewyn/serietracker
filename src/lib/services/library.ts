@@ -32,17 +32,25 @@ function userShowsWithEpisodeCounts(userId: string, filter: { status?: WatchStat
  */
 export async function getLibrary(userId: string, filter: { status?: WatchStatus; type?: MediaType }) {
   const userShows = await userShowsWithEpisodeCounts(userId, filter);
+  const showIds = userShows.map(us => us.show.id);
 
   const [watchedEps, allUserShows, episodes] = await Promise.all([
-    db.userEpisode.findMany({ where: { userId }, select: { episodeId: true } }),
+    showIds.length
+      ? db.userEpisode.findMany({
+          where: { userId, episode: { season: { showId: { in: showIds } } } },
+          select: { episodeId: true },
+        })
+      : Promise.resolve([]),
     // Counts always describe the whole library, not the current filter
     filter.status || filter.type
       ? db.userShow.findMany({ where: { userId }, include: { show: { select: { type: true } } } })
       : Promise.resolve(userShows),
-    db.episode.findMany({
-      where: { season: { showId: { in: userShows.map(us => us.show.id) } } },
-      select: { id: true, season: { select: { showId: true } } },
-    }),
+    showIds.length
+      ? db.episode.findMany({
+          where: { season: { showId: { in: showIds } } },
+          select: { id: true, season: { select: { showId: true } } },
+        })
+      : Promise.resolve([]),
   ]);
   const watchedSet = new Set(watchedEps.map(e => e.episodeId));
 

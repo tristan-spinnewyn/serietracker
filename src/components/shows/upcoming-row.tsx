@@ -2,17 +2,9 @@
 
 import { useState } from 'react';
 import { Icon } from '@/components/ui/icon';
+import type { UpcomingItem } from '@/lib/services/dashboard';
 
-export interface UpcomingItem {
-  showId: string;
-  showTitle: string;
-  type: 'SERIES' | 'ANIME';
-  day: number;
-  month: string;
-  ep: string;
-  epTitle: string;
-  notify: boolean;
-}
+export type { UpcomingItem };
 
 export function UpcomingRow({ item }: { item: UpcomingItem }) {
   const [notify, setNotify] = useState(item.notify);

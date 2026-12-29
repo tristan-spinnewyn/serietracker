@@ -3,17 +3,9 @@
 import { useRouter } from 'next/navigation';
 import { Poster } from '@/components/ui/poster';
 import { Icon } from '@/components/ui/icon';
+import type { NowCardData } from '@/lib/services/dashboard';
 
-export interface NowCardData {
-  id: string;
-  title: string;
-  type: 'SERIES' | 'ANIME';
-  genre: string | null;
-  posterUrl: string | null;
-  watchedCount: number;
-  totalEps: number;
-  nextEp?: { s: number; e: number; title: string; date: string } | null;
-}
+export type { NowCardData };
 
 export function NowCard({ show }: { show: NowCardData }) {
   const router = useRouter();

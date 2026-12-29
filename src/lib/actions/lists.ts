@@ -4,10 +4,9 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { RelationType } from '@prisma/client';
 import { requireSession } from '@/lib/session';
-import { db } from '@/lib/db';
 import { idSchema, idListSchema, emailSchema } from '@/lib/validation';
 import {
-  isListMember, appendShowToList, deleteListItem, reorderListItems, inviteToList,
+  createSharedList, isListMember, appendShowToList, deleteListItem, reorderListItems, inviteToList,
 } from '@/lib/services/shared-lists';
 import { linkShowsBothWays } from '@/lib/services/show-relations';
 
@@ -23,17 +22,9 @@ const createSchema = z.object({
 
 export async function createList(data: { name: string; emoji?: string; color?: string }) {
   const session = await requireSession();
-  const { name, emoji, color } = createSchema.parse(data);
+  const parsed = createSchema.parse(data);
 
-  const list = await db.sharedList.create({
-    data: {
-      name,
-      emoji,
-      color,
-      createdById: session.user.id,
-      members: { create: { userId: session.user.id } },
-    },
-  });
+  const list = await createSharedList(session.user.id, parsed);
 
   revalidatePath('/lists');
   return { id: list.id };

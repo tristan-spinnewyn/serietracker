@@ -72,9 +72,10 @@ export async function notifyCompletedSeasons(userId: string, episodeIds: string[
     });
     if (watchedCount < allIds.length) continue;
 
+    const body = `Tu as terminé la saison ${season.number} !`;
     const since = new Date(Date.now() - SEASON_COMPLETE_DEDUP_MS);
     const already = await db.notification.findFirst({
-      where: { userId, showId: season.showId, type: 'SEASON_COMPLETE', createdAt: { gte: since } },
+      where: { userId, showId: season.showId, type: 'SEASON_COMPLETE', body, createdAt: { gte: since } },
     });
     if (already) continue;
 
@@ -83,7 +84,7 @@ export async function notifyCompletedSeasons(userId: string, episodeIds: string[
         userId,
         type: 'SEASON_COMPLETE',
         title: season.show.title,
-        body: `Tu as terminé la saison ${season.number} !`,
+        body,
         showId: season.showId,
       },
     });

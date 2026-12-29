@@ -1,9 +1,42 @@
 import { db } from '@/lib/db';
 import { posterUrl } from '@/lib/constants';
 import { findNextUnwatched, countWatched } from '@/lib/shows/progress';
-import type { NowCardData } from '@/components/shows/now-card';
-import type { ActivityEntry } from '@/components/shows/activity-row';
-import type { UpcomingItem } from '@/components/shows/upcoming-row';
+
+export interface NowCardData {
+  id: string;
+  title: string;
+  type: 'SERIES' | 'ANIME';
+  genre: string | null;
+  posterUrl: string | null;
+  watchedCount: number;
+  totalEps: number;
+  nextEp?: { s: number; e: number; title: string; date: string } | null;
+}
+
+export interface ActivityEntry {
+  id: string;
+  userName: string;
+  userColor: string;
+  userInitials: string;
+  verb: string;
+  showTitle: string;
+  showType: 'SERIES' | 'ANIME';
+  showPosterUrl: string | null;
+  detail: string;
+  when: string;
+  system?: boolean;
+}
+
+export interface UpcomingItem {
+  showId: string;
+  showTitle: string;
+  type: 'SERIES' | 'ANIME';
+  day: number;
+  month: string;
+  ep: string;
+  epTitle: string;
+  notify: boolean;
+}
 
 function timeAgo(date: Date): string {
   const diff = Math.floor((Date.now() - date.getTime()) / 1000);
@@ -23,7 +56,21 @@ export async function getDashboard(userId: string) {
     // Shows en cours
     db.userShow.findMany({
       where: { userId, status: 'WATCHING' },
-      include: { show: { include: { seasons: { include: { episodes: { select: { id: true, number: true, title: true, airDate: true } } } } } } },
+      include: {
+        show: {
+          include: {
+            seasons: {
+              orderBy: { number: 'asc' },
+              include: {
+                episodes: {
+                  orderBy: { number: 'asc' },
+                  select: { id: true, number: true, title: true, airDate: true },
+                },
+              },
+            },
+          },
+        },
+      },
       orderBy: { updatedAt: 'desc' },
       take: 4,
     }),
@@ -54,10 +101,15 @@ export async function getDashboard(userId: string) {
     }),
   ]);
 
-  // Épisodes vus par l'user courant (pour calculer next ep)
-  const watchedIds = new Set(
-    (await db.userEpisode.findMany({ where: { userId }, select: { episodeId: true } })).map(r => r.episodeId)
-  );
+  // Watched episodes for the currently displayed watching shows only
+  const watchingShowIds = watchingRows.map(us => us.show.id);
+  const watchedEps = watchingShowIds.length
+    ? await db.userEpisode.findMany({
+        where: { userId, episode: { season: { showId: { in: watchingShowIds } } } },
+        select: { episodeId: true },
+      })
+    : [];
+  const watchedIds = new Set(watchedEps.map(r => r.episodeId));
 
   const nowCards: NowCardData[] = watchingRows.map(us => {
     const show = us.show;
